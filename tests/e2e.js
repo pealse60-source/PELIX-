@@ -54,7 +54,8 @@ async function main() {
   fs.mkdirSync(RESULTS, { recursive: true });
   try { fs.rmSync(USERDATA, { recursive: true, force: true }); } catch (_) {}
   const port = await freePort();
-  const args = [`--pelix-userdata=${USERDATA}`, '--e2e', '--url=pelix://newtab/', `--remote-debugging-port=${port}`];
+  // CalculateNativeWinOcclusion makes a covered test window count as hidden, which freezes timers/rAF/animation checks on busy desktops.
+  const args = [`--pelix-userdata=${USERDATA}`, '--e2e', '--url=pelix://newtab/', `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion'];
   // A packaged executable does not take the project directory argument.
   if (!PACKAGED) args.unshift('.');
   const child = spawn(electronBinary(), args, { cwd: PACKAGED ? path.dirname(PACKAGED) : ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -532,6 +533,149 @@ async function main() {
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
       assert.ok(await waitFor(`document.getElementById('ntEditBar').hidden && !document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 0`), 'Escape must close edit mode');
       await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      assert.deepEqual(logs, []);
+    });
+
+    // ── New tab free-form objects (drag / resize every widget) ─────────────────
+    await check('newtab objects: edit mode drags, resizes, scales and resets free layout', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
+        const pe = (type, x, y, id) => new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, pointerId: id, isPrimary: true });
+        const stateFree = async () => { const st = await window.pelix.call('state.get'); return (st.state.settings.layout && st.state.settings.layout.newtabFree) || {}; };
+        const waitFree = async (fn, ms = 2500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const f = await stateFree(); if (fn(f)) return f; await sleep(80); } return await stateFree(); };
+        const boxOf = (key) => q('#ntFreeLayer .nt-free-box[data-key="' + key + '"]');
+        const out = {};
+        q('#ntNavMore').click(); await sleep(120);
+        q('#ntMoreMenu [data-nt-menu="edit"]').click(); await sleep(300);
+        out.editing = q('#nt').classList.contains('nt-editing');
+        out.layerVisible = !q('#ntFreeLayer').hidden;
+        out.boxKeys = qa('#ntFreeLayer .nt-free-box').map((b) => b.dataset.key);
+        out.clockBox = !!boxOf('clock'); out.searchBox = !!boxOf('search'); out.musicBox = !!boxOf('music');
+        out.wordmarkBox = !!boxOf('wordmark'); out.eyeBox = !!boxOf('eye'); out.tileBox = !!boxOf('tile:tile-youtube'); out.addBox = !!boxOf('tile-add'); out.topBox = !!boxOf('top');
+
+        // Drag the clock by (+60, +40).
+        const clock = q('#ntClock'); const cr0 = clock.getBoundingClientRect();
+        let bb = boxOf('clock').getBoundingClientRect(); let sx = bb.left + bb.width / 2, sy = bb.top + bb.height / 2;
+        boxOf('clock').dispatchEvent(pe('pointerdown', sx, sy, 11));
+        await sleep(60);
+        window.dispatchEvent(pe('pointermove', sx + 60, sy + 40, 11));
+        await sleep(80);
+        window.dispatchEvent(pe('pointerup', sx + 60, sy + 40, 11));
+        let fr = await waitFree((f) => f.clock && Math.round(f.clock.x) === 60 && Math.round(f.clock.y) === 40);
+        await sleep(180);
+        const cr1 = clock.getBoundingClientRect();
+        out.clockEntry = fr.clock || null;
+        out.clockTransform = getComputedStyle(clock).transform;
+        out.clockStyle = clock.style.getPropertyValue('transform');
+        out.clockDx = Math.round(cr1.left - cr0.left); out.clockDy = Math.round(cr1.top - cr0.top);
+        const bb2 = boxOf('clock').getBoundingClientRect();
+        out.clockBoxDx = Math.round(bb2.left - bb.left); out.clockBoxDy = Math.round(bb2.top - bb.top);
+
+        // Resize the search block with its corner handle (wider by ~100 px).
+        const search = q('.nt-search-wrap'); const sr0 = search.getBoundingClientRect();
+        bb = boxOf('search').getBoundingClientRect();
+        const handle = boxOf('search').querySelector('.nt-free-resize'); const hr = handle.getBoundingClientRect();
+        const hx = hr.left + hr.width / 2, hy = hr.top + hr.height / 2;
+        handle.dispatchEvent(pe('pointerdown', hx, hy, 12));
+        await sleep(60);
+        window.dispatchEvent(pe('pointermove', hx + 100, hy + 8, 12));
+        await sleep(80);
+        window.dispatchEvent(pe('pointerup', hx + 100, hy + 8, 12));
+        fr = await waitFree((f) => f.search && f.search.s > 1.05);
+        await sleep(180);
+        const sr1 = search.getBoundingClientRect();
+        out.searchEntry = fr.search || null;
+        out.searchWidthBefore = Math.round(sr0.width); out.searchWidthAfter = Math.round(sr1.width);
+        out.searchRatio = Number((sr1.width / sr0.width).toFixed(3));
+        out.searchStyle = search.style.getPropertyValue('transform');
+
+        // Drag the YouTube tile by (-24, +16) and bump its scale with the edit bar + button.
+        const tile = q('.nt-tile[data-tile-id="tile-youtube"]'); const tr0 = tile.getBoundingClientRect();
+        bb = boxOf('tile:tile-youtube').getBoundingClientRect(); sx = bb.left + bb.width / 2; sy = bb.top + bb.height / 2;
+        boxOf('tile:tile-youtube').dispatchEvent(pe('pointerdown', sx, sy, 13));
+        await sleep(60);
+        window.dispatchEvent(pe('pointermove', sx - 24, sy + 16, 13));
+        await sleep(80);
+        window.dispatchEvent(pe('pointerup', sx - 24, sy + 16, 13));
+        fr = await waitFree((f) => f['tile:tile-youtube'] && f['tile:tile-youtube'].x === -24 && f['tile:tile-youtube'].y === 16);
+        await sleep(180);
+        const tr1 = tile.getBoundingClientRect();
+        out.tileEntry = fr['tile:tile-youtube'] || null;
+        out.tileDx = Math.round(tr1.left - tr0.left); out.tileDy = Math.round(tr1.top - tr0.top);
+        const incBtn = q('#ntFreeHud [data-nte="free-inc"]');
+        out.incVisible = !!incBtn; out.selInfo = (q('#ntFreeHud .nte-selinfo') || {}).textContent || '';
+        incBtn.click();
+        fr = await waitFree((f) => f['tile:tile-youtube'] && Math.abs(f['tile:tile-youtube'].s - 1.05) < 0.001);
+        await sleep(160);
+        out.tileScaled = fr['tile:tile-youtube'] || null;
+        out.tileStyleScaled = tile.style.getPropertyValue('transform');
+
+        // Select the clock again and reset just that object.
+        bb = boxOf('clock').getBoundingClientRect(); sx = bb.left + bb.width / 2; sy = bb.top + bb.height / 2;
+        boxOf('clock').dispatchEvent(pe('pointerdown', sx, sy, 14));
+        window.dispatchEvent(pe('pointerup', sx, sy, 14));
+        await sleep(180);
+        out.clockSelInfo = (q('#ntFreeHud .nte-selinfo') || {}).textContent || '';
+        q('#ntFreeHud [data-nte="free-reset"]').click();
+        fr = await waitFree((f) => !f.clock);
+        await sleep(200);
+        out.freeAfterClockReset = fr;
+        out.clockTransformAfterReset = clock.style.getPropertyValue('transform');
+        out.clockFreeAttr = clock.hasAttribute('data-nt-free');
+
+        // Leave edit mode: overlay hides but the saved objects keep their transforms.
+        q('#ntEditBar [data-nte="done"]').click(); await sleep(260);
+        out.afterDone = { editing: q('#nt').classList.contains('nt-editing'), layerHidden: q('#ntFreeLayer').hidden, boxes: qa('#ntFreeLayer .nt-free-box').length, hud: !!q('#ntFreeHud') };
+        out.searchTransformAfterDone = search.style.getPropertyValue('transform');
+        out.tileTransformAfterDone = tile.style.getPropertyValue('transform');
+        return out;
+      })()`);
+      assert.equal(r.editing, true);
+      assert.equal(r.layerVisible, true);
+      assert.equal(r.clockBox && r.searchBox && r.musicBox && r.wordmarkBox && r.eyeBox && r.tileBox && r.addBox && r.topBox, true, 'overlay boxes must exist for every widget: ' + JSON.stringify(r.boxKeys));
+      assert.deepEqual(r.clockEntry, { x: 60, y: 40, s: 1 });
+      assert.match(r.clockStyle, /translate\(60px, 40px\) scale\(1\)/);
+      assert.ok(Math.abs(r.clockDx - 60) <= 1, 'clock must move right by 60 px (got ' + r.clockDx + ')');
+      assert.ok(Math.abs(r.clockDy - 40) <= 1, 'clock must move down by 40 px (got ' + r.clockDy + ')');
+      assert.ok(Math.abs(r.clockBoxDx - 60) <= 1, 'overlay box must follow the clock horizontally (got ' + r.clockBoxDx + ')');
+      assert.ok(Math.abs(r.clockBoxDy - 40) <= 1, 'overlay box must follow the clock vertically (got ' + r.clockBoxDy + ')');
+      assert.ok(r.searchEntry && r.searchEntry.s > 1.05 && r.searchEntry.s <= 3, 'search scale must be persisted: ' + JSON.stringify(r.searchEntry));
+      assert.ok(r.searchWidthAfter > r.searchWidthBefore + 60, `search must grow (${r.searchWidthBefore} -> ${r.searchWidthAfter})`);
+      assert.ok(Math.abs(r.searchRatio - r.searchEntry.s) < 0.03, 'search visual ratio must match the stored scale');
+      assert.match(r.searchStyle, /scale\(/);
+      assert.deepEqual(r.tileEntry, { x: -24, y: 16, s: 1 });
+      assert.ok(Math.abs(r.tileDx + 24) <= 1, 'tile must move left by 24 px (got ' + r.tileDx + ')');
+      assert.ok(Math.abs(r.tileDy - 16) <= 1, 'tile must move down by 16 px (got ' + r.tileDy + ')');
+      assert.equal(r.incVisible, true, 'selected object must expose the scale buttons');
+      assert.match(r.selInfo, /YouTube/);
+      assert.deepEqual(r.tileScaled, { x: -24, y: 16, s: 1.05 });
+      assert.match(r.tileStyleScaled, /translate\(-24px, 16px\) scale\(1\.05\)/);
+      assert.match(r.clockSelInfo, /100%/);
+      assert.equal(r.freeAfterClockReset.clock, undefined, 'reset object must drop the clock entry');
+      assert.equal(r.clockTransformAfterReset, '');
+      assert.equal(r.clockFreeAttr, false);
+      assert.ok(r.freeAfterClockReset.search && r.freeAfterClockReset['tile:tile-youtube'], 'other objects keep their layout');
+      assert.deepEqual(r.afterDone, { editing: false, layerHidden: true, boxes: 0, hud: false });
+      assert.match(r.searchTransformAfterDone, /scale\(/);
+      assert.match(r.tileTransformAfterDone, /translate\(-24px, 16px\) scale\(1\.05\)/);
+    });
+
+    await check('newtab objects: saved free layout survives reload and Reset clears it', async () => {
+      await navigate('pelix://newtab/?edit=1', `location.search === '?edit=1' && !!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      assert.ok(await waitFor(`(() => { const s = document.querySelector('.nt-search-wrap'); const t = document.querySelector('.nt-tile[data-tile-id="tile-youtube"]'); const c = document.getElementById('ntClock'); return !c.hasAttribute('data-nt-free') && !c.style.getPropertyValue('transform') && s.hasAttribute('data-nt-free') && /scale\\(/.test(s.style.getPropertyValue('transform')) && t.hasAttribute('data-nt-free') && /translate\\(-24px, 16px\\) scale\\(1\\.05\\)/.test(t.style.getPropertyValue('transform')); })()`, 6000), 'saved transforms must be reapplied after loading the new tab');
+      assert.ok(await waitFor(`!document.getElementById('ntFreeLayer').hidden && !!document.querySelector('#ntFreeLayer .nt-free-box[data-key="tile:tile-youtube"]') && !!document.querySelector('#ntFreeLayer .nt-free-box[data-key="search"]')`, 4000), 'edit overlay boxes must reappear after reload');
+      await evaluate(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelector('#ntEditBar [data-nte="reset"]').click(); await s(550); })()`);
+      assert.ok(await waitFor(`(() => { const s = document.querySelector('.nt-search-wrap'); const t = document.querySelector('.nt-tile[data-tile-id="tile-youtube"]'); const c = document.getElementById('ntClock'); return !s.hasAttribute('data-nt-free') && !t.hasAttribute('data-nt-free') && !c.hasAttribute('data-nt-free') && !s.style.getPropertyValue('transform') && !t.style.getPropertyValue('transform'); })()`, 6000), 'Reset must clear every free transform');
+      const st = await evaluate(`window.pelix.call('state.get')`);
+      assert.deepEqual(st.state.settings.layout.newtabFree || {}, {});
+      await evaluate(`document.getElementById('ntEditBar').querySelector('[data-nte="done"]').click()`);
+      await sleep(250);
+      await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      const persisted = await evaluate(`(() => { const s = document.querySelector('.nt-search-wrap'); const t = document.querySelector('.nt-tile[data-tile-id="tile-youtube"]'); return { search: s.style.getPropertyValue('transform'), tile: t.style.getPropertyValue('transform'), free: document.querySelectorAll('[data-nt-free]').length }; })()`);
+      assert.equal(persisted.search, '');
+      assert.equal(persisted.tile, '');
+      assert.equal(persisted.free, 0);
       assert.deepEqual(logs, []);
     });
 

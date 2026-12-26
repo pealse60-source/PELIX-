@@ -22,11 +22,24 @@
     ['showWeather', 'settings.showWeather'],
     ['showWorkspaces', 'settings.showWorkspaces']
   ];
+  const FREE_FIXED = [
+    ['top', '#ntTop', 'freeLabelTop'],
+    ['clock', '#ntClock', 'freeLabelClock'],
+    ['greet', '#ntGreet', 'freeLabelGreet'],
+    ['date', '#ntDate', 'freeLabelDate'],
+    ['weekday', '#ntWeekday', 'freeLabelWeekday'],
+    ['weather', '#ntWeather', 'freeLabelWeather'],
+    ['eye', '#ntEye', 'freeLabelEye'],
+    ['wordmark', '#ntWordmark', 'freeLabelWordmark'],
+    ['search', '.nt-search-wrap', 'freeLabelSearch'],
+    ['music', '#ntWMusic', 'freeLabelMusic']
+  ];
   const S = {
     state: null, engine: '', engineTouched: false, engineMenuOpen: false, menuOpen: false,
     dragIdx: -1, weather: null, weatherLoading: false, clockTimer: null, particleKey: '',
     game: null, muSig: '', uiSig: '',
-    ntEdit: false, ntSel: '', ntDragId: null, ntResizing: null
+    ntEdit: false, ntSel: '', ntDragId: null, ntResizing: null,
+    freeSel: '', freeSig: '', freeHudSel: '', freeLoop: 0
   };
 
   // Brand marks for site tiles, keyed by hostname. All SVG here is static, trusted markup.
@@ -269,17 +282,258 @@
     const l = st.settings.layout;
     l.newtabMain = lay.main.slice(); l.newtabFoot = lay.foot.slice();
     l.newtabSizes = Object.assign({}, lay.sizes); l.newtabSize = lay.size;
+    if (lay.free !== undefined) l.newtabFree = Object.assign({}, lay.free);
     l.newtabLayoutVersion = NM.LAYOUT_VERSION;
   }
   function saveNtLayout(patch) {
     return call('newtab.layout', patch || {}).then((res) => {
-      if (res && res.ok && res.layout) { setLocalNtLayout(res.layout); renderNav(); renderNtEditBar(); return res.layout; }
+      if (res && res.ok && res.layout) {
+        setLocalNtLayout(res.layout); renderNav(); renderNtEditBar();
+        applyFreeTransforms(); syncFreeLayer(true);
+        return res.layout;
+      }
       if (S.state) { renderNav(); renderNtEditBar(); }
       return null;
     });
   }
   function ntCommit(patch) {
     return saveNtLayout(patch).then((lay) => { if (!lay && S.state) { renderNav(); renderNtEditBar(); } return lay; });
+  }
+  // ── Free-form new tab objects: drag and resize every widget, stored in layout.newtabFree ──
+  function ntFree() { return ntLayout().free || {}; }
+  function ntFreeEntry(key) {
+    const e = ntFree()[key];
+    return e ? { x: e.x, y: e.y, s: e.s } : { x: 0, y: 0, s: 1 };
+  }
+  function freeTileKey(el, idx) {
+    if (el.classList.contains('nt-tile-add')) return 'tile-add';
+    const raw = String(el.dataset.tileId || `i${idx}`).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || `i${idx}`;
+    return `tile:${raw}`;
+  }
+  function freeZoom() {
+    try {
+      const z = Number(getComputedStyle(document.body).zoom);
+      return Number.isFinite(z) && z > 0 ? z : 1;
+    } catch (_) { return 1; }
+  }
+  function freeNodes() {
+    const out = [];
+    const push = (key, el, label) => {
+      if (!el || el.hidden) return;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width && !rect.height) return;
+      out.push({ key, el, label: label || key, rect });
+    };
+    for (const [key, sel, labelKey] of FREE_FIXED) push(key, document.querySelector(sel), t(`newtab.${labelKey}`));
+    document.querySelectorAll('#ntTiles .nt-tile').forEach((el, idx) => {
+      if (el.classList.contains('nt-tile-add')) { push('tile-add', el, t('newtab.tileAdd')); return; }
+      const first = String(el.title || '').split('\n')[0].trim();
+      push(freeTileKey(el, idx), el, first || t('newtab.tileEdit'));
+    });
+    return out;
+  }
+  function freeLabel(key) {
+    const hit = freeNodes().find((n) => n.key === key);
+    return hit ? hit.label : key;
+  }
+  function applyFreeOne(el, entry) {
+    if (!el || !el.style) return;
+    if (!entry || (!entry.x && !entry.y && entry.s === 1)) {
+      el.style.removeProperty('transform');
+      el.style.removeProperty('transform-origin');
+      el.removeAttribute('data-nt-free');
+      return;
+    }
+    el.style.setProperty('transform', `translate(${entry.x}px, ${entry.y}px) scale(${entry.s})`, 'important');
+    el.style.setProperty('transform-origin', 'center center', 'important');
+    el.setAttribute('data-nt-free', '1');
+  }
+  function applyFreeTransforms() {
+    if (!S.state) return;
+    const free = ntFree();
+    for (const [key, sel] of FREE_FIXED) applyFreeOne(document.querySelector(sel), free[key]);
+    document.querySelectorAll('#ntTiles .nt-tile').forEach((el, idx) => applyFreeOne(el, free[freeTileKey(el, idx)]));
+  }
+  function setFreeLocal(key, entry) {
+    const free = Object.assign({}, ntFree());
+    if (!entry || (!entry.x && !entry.y && entry.s === 1)) delete free[key];
+    else free[key] = { x: Math.round(entry.x), y: Math.round(entry.y), s: Math.round(entry.s * 100) / 100 };
+    const lay = ntLayout();
+    setLocalNtLayout({ main: lay.main, foot: lay.foot, sizes: lay.sizes, size: lay.size, free });
+    return free;
+  }
+  function commitFree(prev) {
+    const lay = ntLayout();
+    return ntCommit({ free: lay.free }).then((saved) => {
+      if (!saved) {
+        const cur = ntLayout();
+        setLocalNtLayout({ main: cur.main, foot: cur.foot, sizes: cur.sizes, size: cur.size, free: prev });
+        applyFreeTransforms();
+        toastFail({ error: t('toast.actionFailed') });
+      }
+      renderNtEditBar(); syncFreeLayer(true);
+      return saved;
+    });
+  }
+  function updateFreeBoxes(layer, nodes) {
+    const boxes = new Map();
+    layer.querySelectorAll('.nt-free-box').forEach((b) => boxes.set(b.dataset.key, b));
+    const lr = layer.getBoundingClientRect();
+    const z = freeZoom();
+    for (const n of nodes) {
+      const b = boxes.get(n.key);
+      if (!b) continue;
+      b.style.left = `${Math.round((n.rect.left - lr.left) / z)}px`;
+      b.style.top = `${Math.round((n.rect.top - lr.top) / z)}px`;
+      b.style.width = `${Math.round(n.rect.width / z)}px`;
+      b.style.height = `${Math.round(n.rect.height / z)}px`;
+      b.classList.toggle('sel', S.freeSel === n.key);
+    }
+  }
+  function renderFreeHud(layer) {
+    let hud = layer.querySelector('.nt-free-hud');
+    if (!S.freeSel) {
+      if (hud) hud.remove();
+      S.freeHudSel = '';
+      return;
+    }
+    const fe = ntFreeEntry(S.freeSel);
+    const label = freeLabel(S.freeSel);
+    const sig = [PG.lang, S.freeSel, label, Math.round(fe.s * 100)].join('|');
+    if (hud && S.freeHudSel === sig) return;
+    S.freeHudSel = sig;
+    if (!hud) { hud = h('div', { class: 'nt-free-hud', id: 'ntFreeHud' }); layer.appendChild(hud); }
+    clear(hud);
+    hud.appendChild(h('span', { class: 'nte-selinfo', text: t('newtab.freeSelected', { name: label, n: Math.round(fe.s * 100) }) }));
+    hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-dec', title: t('newtab.editResize'), text: '\u2212' }));
+    hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-inc', title: t('newtab.editResize'), text: '+' }));
+    hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-reset', title: t('newtab.freeResetObj'), 'aria-label': t('newtab.freeResetObj'), html: PG.icon('refresh', 12) }));
+  }
+  function syncFreeLayer(force) {
+    const layer = $('ntFreeLayer'); if (!layer) return;
+    if (!S.ntEdit) {
+      layer.hidden = true;
+      if (S.freeSig) { clear(layer); S.freeSig = ''; }
+      S.freeHudSel = '';
+      return;
+    }
+    layer.hidden = false;
+    const nodes = freeNodes();
+    if (S.freeSel && !nodes.some((n) => n.key === S.freeSel)) S.freeSel = '';
+    const sig = nodes.map((n) => `${n.key}\u0001${n.label}`).join('\u0002');
+    if (force || sig !== S.freeSig) {
+      clear(layer); S.freeSig = sig; S.freeHudSel = '';
+      for (const n of nodes) {
+        const box = h('div', {
+          class: 'nt-free-box', dataset: { key: n.key }, title: n.label,
+          onPointerdown: (e) => startFreeDrag(e, n.key)
+        },
+          h('span', { class: 'nt-free-tag', text: n.label }),
+          h('button', {
+            class: 'nt-free-resize', type: 'button', title: t('newtab.editResize'), 'aria-label': t('newtab.editResize'),
+            onPointerdown: (e) => startFreeResize(e, n.key)
+          })
+        );
+        layer.appendChild(box);
+      }
+    }
+    updateFreeBoxes(layer, nodes);
+    renderFreeHud(layer);
+  }
+  function freeLoop() {
+    S.freeLoop = 0;
+    if (!S.ntEdit) return;
+    syncFreeLayer(false);
+    S.freeLoop = requestAnimationFrame(freeLoop);
+  }
+  function ensureFreeLoop() {
+    if (S.ntEdit && !S.freeLoop) S.freeLoop = requestAnimationFrame(freeLoop);
+  }
+  function clampFreeOffset(v) { return Math.max(-NM.FREE_MAX_OFFSET, Math.min(NM.FREE_MAX_OFFSET, v)); }
+  function clampFreeScale(v) { return Math.round(Math.max(NM.FREE_MIN_SCALE, Math.min(NM.FREE_MAX_SCALE, v)) * 100) / 100; }
+  function startFreeDrag(e, key) {
+    if (!S.ntEdit || !key) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest('.nt-free-resize')) return;
+    e.preventDefault(); e.stopPropagation();
+    const node = freeNodes().find((n) => n.key === key); if (!node) return;
+    const z = freeZoom();
+    S.freeSel = key;
+    renderNtEditBar(); syncFreeLayer(false);
+    const el = node.el, start = ntFreeEntry(key), sx = e.clientX, sy = e.clientY;
+    let cur = { x: start.x, y: start.y, s: start.s }, moved = false, raf = 0;
+    const box = e.currentTarget; if (box) box.classList.add('dragging');
+    const move = (ev) => {
+      const nx = Math.round(clampFreeOffset(start.x + (ev.clientX - sx) / z));
+      const ny = Math.round(clampFreeOffset(start.y + (ev.clientY - sy) / z));
+      if (nx === cur.x && ny === cur.y) return;
+      cur = { x: nx, y: ny, s: start.s }; moved = true;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyFreeOne(el, cur); });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      if (raf) cancelAnimationFrame(raf);
+      if (box) box.classList.remove('dragging');
+      applyFreeOne(el, cur);
+      if (moved) {
+        const prev = Object.assign({}, ntFree());
+        const free = setFreeLocal(key, cur);
+        applyFreeTransforms(); syncFreeLayer(true);
+        commitFree(prev);
+      } else { renderNtEditBar(); syncFreeLayer(false); }
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  }
+  function startFreeResize(e, key) {
+    if (!S.ntEdit || !key) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const node = freeNodes().find((n) => n.key === key); if (!node) return;
+    S.freeSel = key;
+    renderNtEditBar(); syncFreeLayer(false);
+    const el = node.el, start = ntFreeEntry(key), sx = e.clientX, sy = e.clientY;
+    const startW = Math.max(1, node.rect.width);
+    let cur = { x: start.x, y: start.y, s: start.s }, moved = false, raf = 0;
+    const move = (ev) => {
+      const delta = (ev.clientX - sx) + (ev.clientY - sy) * 0.25;
+      const ns = clampFreeScale(start.s * ((startW + delta) / startW));
+      if (ns === cur.s) return;
+      cur = { x: start.x, y: start.y, s: ns }; moved = true;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyFreeOne(el, cur); });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      if (raf) cancelAnimationFrame(raf);
+      applyFreeOne(el, cur);
+      if (moved) {
+        const prev = Object.assign({}, ntFree());
+        const free = setFreeLocal(key, cur);
+        applyFreeTransforms(); syncFreeLayer(true);
+        commitFree(prev);
+      } else { renderNtEditBar(); syncFreeLayer(false); }
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  }
+  function ntScaleFree(key, s) {
+    const cur = ntFreeEntry(key);
+    const prev = Object.assign({}, ntFree());
+    setFreeLocal(key, { x: cur.x, y: cur.y, s: clampFreeScale(s) });
+    applyFreeTransforms(); syncFreeLayer(true); renderNtEditBar();
+    commitFree(prev);
+  }
+  function ntResetFreeObject(key) {
+    const prev = Object.assign({}, ntFree());
+    setFreeLocal(key, null);
+    applyFreeTransforms(); syncFreeLayer(true); renderNtEditBar();
+    commitFree(prev);
   }
   function ntEditBits(id) {
     if (!S.ntEdit) return [];
@@ -391,27 +645,33 @@
     sp[key] = next;
     if (key === 'showWorkspaces') renderTop();
     else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') { renderHero(); if (key === 'showWeather' && next && !S.weather && weatherEnabled()) loadWeather(false); }
+    applyFreeTransforms();
     renderNtEditBar();
     const r = await call('settings.set', { path: `startPage.${key}`, value: next });
     if (!r || !r.ok) {
       sp[key] = prev;
       if (key === 'showWorkspaces') renderTop();
       else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') renderHero();
+      applyFreeTransforms();
       renderNtEditBar();
       toastFail(r);
     }
   }
   function setNtEdit(on) {
     const next = !!on;
-    if (S.ntEdit === next) { if (next) { renderNav(); renderNtEditBar(); } return; }
+    if (S.ntEdit === next) { if (next) { renderNav(); renderNtEditBar(); applyFreeTransforms(); syncFreeLayer(true); ensureFreeLoop(); } return; }
     S.ntEdit = next;
-    if (!next) { S.ntSel = ''; S.ntDragId = null; S.ntResizing = null; clearNtDrop(); }
+    if (!next) { S.ntSel = ''; S.freeSel = ''; S.ntDragId = null; S.ntResizing = null; clearNtDrop(); if (S.freeLoop) { cancelAnimationFrame(S.freeLoop); S.freeLoop = 0; } }
     if (next && S.menuOpen) { S.menuOpen = false; renderMoreMenu(); }
+    if (next) { S.engineMenuOpen = false; renderEngines(); }
     const root = $('nt');
     if (root) root.classList.toggle('nt-editing', next);
     document.body.classList.toggle('nt-editing', next);
     renderNav();
     renderNtEditBar();
+    applyFreeTransforms();
+    syncFreeLayer(true);
+    if (next) ensureFreeLoop();
   }
   function ntHideItem(id) {
     const lay = ntLayout();
@@ -440,7 +700,7 @@
     renderNav(); renderNtEditBar();
     if (commit) ntCommit({ sizes });
   }
-  function ntReset() { S.ntSel = ''; S.ntDragId = null; clearNtDrop(); ntCommit({ reset: true }); }
+  function ntReset() { S.ntSel = ''; S.freeSel = ''; S.ntDragId = null; clearNtDrop(); ntCommit({ reset: true }); }
   function ntStartResize(e, id) {
     if (!S.ntEdit) return;
     e.preventDefault(); e.stopPropagation();
@@ -507,6 +767,11 @@
     if (act === 'add') { ntAddItem(el.getAttribute('data-nt-id')); return; }
     if (act === 'hide') { const host = el.closest('[data-nt-id]'); if (host) ntHideItem(host.getAttribute('data-nt-id')); return; }
     if (act === 'resize') return;
+    if (act === 'free-dec' || act === 'free-inc') {
+      if (!S.freeSel) return;
+      ntScaleFree(S.freeSel, ntFreeEntry(S.freeSel).s + (act === 'free-inc' ? 0.05 : -0.05)); return;
+    }
+    if (act === 'free-reset') { if (S.freeSel) ntResetFreeObject(S.freeSel); return; }
     if (act === 'size-dec' || act === 'size-inc') {
       if (!S.ntSel) return;
       ntSetSize(S.ntSel, NM.sizeOf(ntLayout(), S.ntSel) + (act === 'size-inc' ? 1 : -1), true); return;
@@ -809,7 +1074,7 @@
     const st = S.state;
     const list = st && st.settings.startPage && st.settings.startPage.tiles;
     return Array.isArray(list)
-      ? list.filter((x) => x && typeof x === 'object' && x.url).map((x) => ({ id: x.id || PG.uid('tile'), title: String(x.title || ''), url: String(x.url), icon: x.icon || '', size: x.size === 'l' ? 'l' : 'm' }))
+      ? list.filter((x) => x && typeof x === 'object' && x.url).map((x, i) => ({ id: x.id || `tile-legacy-${i}`, title: String(x.title || ''), url: String(x.url), icon: x.icon || '', size: x.size === 'l' ? 'l' : 'm' }))
       : [];
   }
   async function saveTiles(tiles) {
@@ -838,7 +1103,7 @@
     tiles.forEach((tile, idx) => {
       const el = h('div', {
         class: `nt-tile nt-cut${tile.size === 'l' ? ' size-l' : ''}`, draggable: 'true', title: `${tile.title}\n${tile.url}`,
-        role: 'link', tabindex: '0',
+        dataset: { tileId: tile.id }, role: 'link', tabindex: '0',
         onClick: () => { PG.go(tile.url); },
         onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); PG.go(tile.url); } }
       },
@@ -1070,6 +1335,7 @@
         h('div', { class: 'nt-w-off-txt', text: t('newtab.musicOff') }),
         btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
       ));
+      applyFreeTransforms();
       return;
     }
     const vol = clampPct((m.volume === undefined ? 1 : Number(m.volume)) * 100);
@@ -1101,6 +1367,7 @@
           svcs
         ));
         bindVol($('ntMuVol'), vol);
+        applyFreeTransforms();
         return;
       }
       const kids = [
@@ -1115,6 +1382,7 @@
       ];
       if (svcs) kids.push(svcs);
       host.appendChild(h('div', { class: 'nt-mu-empty' }, kids));
+      applyFreeTransforms();
       return;
     }
     const serv = cur.service ? svcName(cur.service) : '';
@@ -1160,6 +1428,7 @@
     host.appendChild(h('div', { class: `nt-mu-row${cur.playing ? ' playing' : ''}` }, art, meta, ctrls, prog, musicVolEl(vol)));
     bindVol($('ntMuVol'), vol);
     updateMusicProgress();
+    applyFreeTransforms();
   }
 
   // ── Lifecycle ─────────────────────────────────────────────────
@@ -1200,6 +1469,7 @@
       case 'tiles': if (S.dragIdx < 0) renderTiles(); break;
       default: break;
     }
+    applyFreeTransforms();
   }
   function resetSigs() { for (const k of Object.keys(SIGS)) SIGS[k] = ''; }
   function renderAll() {
@@ -1209,6 +1479,7 @@
     const sigs = sectionSigs(S.state);
     for (const k of Object.keys(sigs)) { SIGS[k] = sigs[k]; renderSection(k, S.state); }
     renderMusic(true);
+    applyFreeTransforms();
   }
   function onState(st) {
     const prev = S.state;
@@ -1230,6 +1501,7 @@
     }
     renderMusic(false);
     if (weatherEnabled()) { if (!S.weather) loadWeather(false); } else if (S.weather) { S.weather = null; renderWeather(); }
+    applyFreeTransforms();
   }
   function onLang() {
     S.engineMenuOpen = false; S.menuOpen = false;

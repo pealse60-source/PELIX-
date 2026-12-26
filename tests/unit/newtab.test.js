@@ -37,6 +37,7 @@ test('new tab rail defaults exist in layout settings', () => {
   assert.equal(DEFAULT_SETTINGS.layout.newtabSize, 44);
   assert.deepEqual(DEFAULT_SETTINGS.layout.newtabSizes, {});
   assert.equal(DEFAULT_SETTINGS.layout.newtabLayoutVersion, NL.LAYOUT_VERSION);
+  assert.deepEqual(DEFAULT_SETTINGS.layout.newtabFree, {});
   assert.deepEqual(DEFAULT_NEWTAB_MAIN, ['newtab', 'history', 'bookmarks', 'downloads', 'passwords']);
   assert.equal(DEFAULT_NEWTAB_MAIN.includes('monitor'), false, 'monitor rail item removed');
   assert.deepEqual(DEFAULT_NEWTAB_FOOT, ['settings', 'more']);
@@ -113,6 +114,7 @@ test('saveLayout persists only changed keys and sanitizes patches', () => {
   assert.deepEqual(reset.foot, NL.DEFAULT_FOOT);
   assert.deepEqual(reset.sizes, {});
   assert.equal(reset.size, 44);
+  assert.deepEqual(reset.free, {});
 });
 
 test('new tab layout write is harmless when values are unchanged', () => {
@@ -147,10 +149,12 @@ test('newtab pages load the shared model, edit host and IPC handler', () => {
   assert.ok(newtabHtml.indexOf('newtab-model.js') < newtabHtml.indexOf('newtab/newtab.js'));
   assert.ok(settingsHtml.indexOf('newtab-model.js') < settingsHtml.indexOf('settings/settings.js'));
   assert.ok(newtabHtml.includes('id="ntEditBar"'), 'newtab page missing #ntEditBar');
+  assert.ok(newtabHtml.includes('id="ntFreeLayer"'), 'newtab page missing #ntFreeLayer');
   const newtabJs = fs.readFileSync(path.join(ROOT, 'renderer', 'internal', 'newtab.js'), 'utf8');
-  for (const bit of ['newtab.layout', 'newtab-edit', 'setNtEdit', 'renderNtEditBar', 'ntDropTarget', 'toggleNtBlock', 'PGNewtab']) {
+  for (const bit of ['newtab.layout', 'newtab-edit', 'setNtEdit', 'renderNtEditBar', 'ntDropTarget', 'toggleNtBlock', 'PGNewtab', 'freeNodes', 'applyFreeTransforms', 'startFreeDrag', 'startFreeResize', 'ntResetFreeObject', 'freeTileKey', 'renderFreeHud']) {
     assert.ok(newtabJs.includes(bit), `newtab.js missing ${bit}`);
   }
+  assert.ok(newtabJs.includes('dataset: { tileId: tile.id }'), 'tiles need a stable data-tile-id for free layout keys');
   const settingsJs = fs.readFileSync(path.join(ROOT, 'renderer', 'internal', 'settings.js'), 'utf8');
   for (const bit of ['newtab.layout', 'newtabRailEdit', 'PGNewtab', 'ntLayout']) assert.ok(settingsJs.includes(bit), `settings.js missing ${bit}`);
   const ipcJs = fs.readFileSync(path.join(ROOT, 'main', 'ipc-internal.js'), 'utf8');
@@ -159,10 +163,74 @@ test('newtab pages load the shared model, edit host and IPC handler', () => {
   assert.ok(uiJs.includes("'nt:edit'") && uiJs.includes("'newtab-edit'"), 'page context menu missing new tab edit entry');
 });
 
+test('free-form layout sanitization clamps offsets and scale, drops bad keys and defaults', () => {
+  const m = loadModel();
+  assert.equal(m.FREE_MIN_SCALE, NL.FREE_MIN_SCALE);
+  assert.equal(m.FREE_MAX_SCALE, NL.FREE_MAX_SCALE);
+  assert.equal(m.FREE_MAX_OFFSET, NL.FREE_MAX_OFFSET);
+  assert.equal(m.FREE_KEY_RE.source, NL.FREE_KEY_RE.source);
+  const raw = {
+    clock: { x: '12.6', y: '-7.4', s: '1.337' },
+    greet: { x: 1 },
+    date: { x: 99999, y: -99999, s: 99 },
+    weekday: { s: 0.01 },
+    weather: { x: 0, y: 0, s: 1 },
+    eye: { x: NaN, y: 'abc', s: 'xyz' },
+    wordmark: null,
+    search: [],
+    top: '12',
+    'tile:tile-youtube': { x: -40, y: 25, s: 2.5 },
+    'tile-add': { x: 30, y: -10 },
+    'tile:bad key!': { x: 5 },
+    'tile:': { x: 5 },
+    evil: { x: 5 },
+    ['tile:' + 'a'.repeat(65)]: { x: 5 }
+  };
+  const expected = {
+    clock: { x: 13, y: -7, s: 1.34 },
+    greet: { x: 1, y: 0, s: 1 },
+    date: { x: 4000, y: -4000, s: 3 },
+    weekday: { x: 0, y: 0, s: 0.4 },
+    'tile:tile-youtube': { x: -40, y: 25, s: 2.5 },
+    'tile-add': { x: 30, y: -10, s: 1 }
+  };
+  assert.deepEqual(NL.sanitizeFree(raw), expected);
+  assert.deepEqual(m.sanitizeFree(raw), expected);
+  assert.deepEqual(NL.sanitizeFree(null), {});
+  assert.deepEqual(NL.sanitizeFree([1, 2]), {});
+  assert.equal(NL.sanitizeFreeEntry({ x: 0, y: 0, s: 1 }), null);
+  assert.equal(NL.sanitizeFreeEntry('bad'), null);
+  // Free map is capped so a hostile payload cannot bloat settings.
+  const many = {};
+  for (let i = 0; i < NL.FREE_MAX_KEYS + 15; i++) many[`tile:k${i}`] = { x: i + 1 };
+  assert.equal(Object.keys(NL.sanitizeFree(many)).length, NL.FREE_MAX_KEYS);
+});
+
+test('free-form layout persists through saveLayout and survives unrelated patches', () => {
+  const ctx = fakeCtx({ layout: { newtabMain: NL.DEFAULT_MAIN.slice(), newtabFoot: NL.DEFAULT_FOOT.slice(), newtabSize: 44, newtabSizes: {}, newtabFree: { eye: { x: 10, y: -5, s: 1.2 } }, newtabLayoutVersion: NL.LAYOUT_VERSION } });
+  // Unrelated patches keep the saved free layout and write nothing for it.
+  const moved = NL.saveLayout(ctx, { main: ['newtab', 'history'] });
+  assert.deepEqual(moved.free, { eye: { x: 10, y: -5, s: 1.2 } });
+  assert.deepEqual(ctx.writes.map((w) => w[0]), ['layout.newtabMain']);
+  // Patching free writes just layout.newtabFree, sanitized.
+  const ctx2 = fakeCtx({ layout: { newtabMain: NL.DEFAULT_MAIN.slice(), newtabFoot: NL.DEFAULT_FOOT.slice(), newtabSize: 44, newtabSizes: {}, newtabFree: { eye: { x: 10, y: -5, s: 1.2 } }, newtabLayoutVersion: NL.LAYOUT_VERSION } });
+  const saved = NL.saveLayout(ctx2, { free: { eye: { x: 0, y: 0, s: 1 }, clock: { x: 25, y: 40, s: 1 } } });
+  assert.deepEqual(saved.free, { clock: { x: 25, y: 40, s: 1 } });
+  assert.deepEqual(ctx2.writes, [['layout.newtabFree', { clock: { x: 25, y: 40, s: 1 } }]]);
+  // A legacy profile with no newtabFree reads as an empty map.
+  const legacy = NL.readLayout(fakeCtx({ layout: { newtabLayoutVersion: NL.LAYOUT_VERSION } }).settings);
+  assert.deepEqual(legacy.free, {});
+  // Reset clears both rail and free layouts.
+  const reset = NL.saveLayout(ctx2, { reset: true });
+  assert.deepEqual(reset.free, {});
+  assert.ok(ctx2.writes.some((w) => w[0] === 'layout.newtabFree' && Object.keys(w[1]).length === 0));
+});
+
 test('new tab editor localization keys exist in both locales', () => {
   const ru = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'ru.json'), 'utf8'));
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'en.json'), 'utf8'));
-  const keys = ['edit', 'editAdd', 'editBlocks', 'editDone', 'editDropHere', 'editHidden', 'editHide', 'editHint', 'editReset', 'editResetTitle', 'editResize', 'editSelected', 'editTitle'];
+  const keys = ['edit', 'editAdd', 'editBlocks', 'editDone', 'editDropHere', 'editHidden', 'editHide', 'editHint', 'editReset', 'editResetTitle', 'editResize', 'editSelected', 'editTitle',
+    'freeLabelTop', 'freeLabelClock', 'freeLabelGreet', 'freeLabelDate', 'freeLabelWeekday', 'freeLabelWeather', 'freeLabelEye', 'freeLabelWordmark', 'freeLabelSearch', 'freeLabelMusic', 'freeSelected', 'freeResetObj'];
   for (const k of keys) {
     assert.equal(typeof ru.newtab[k], 'string', `ru.newtab.${k}`);
     assert.equal(typeof en.newtab[k], 'string', `en.newtab.${k}`);

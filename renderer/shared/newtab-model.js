@@ -10,6 +10,11 @@
   const MIN_SIZE = 32;
   const MAX_SIZE = 64;
   const DEFAULT_SIZE = 44;
+  const FREE_MIN_SCALE = 0.4;
+  const FREE_MAX_SCALE = 3;
+  const FREE_MAX_OFFSET = 4000;
+  const FREE_MAX_KEYS = 200;
+  const FREE_KEY_RE = /^(top|clock|greet|date|weekday|weather|eye|wordmark|search|music|tile-add|tile:[A-Za-z0-9_-]{1,64})$/;
   const ALL = MAIN.concat(FOOT);
   const ICON = {
     newtab: 'home', history: 'history', bookmarks: 'bookmark', downloads: 'download',
@@ -52,7 +57,30 @@
     }
     return out;
   }
-  /** Normalize a raw settings.layout object into { main, foot, sizes, size, version }. */
+  function sanitizeFreeEntry(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const nx = Number(raw.x), ny = Number(raw.y), ns = raw.s === undefined ? 1 : Number(raw.s);
+    const x = Number.isFinite(nx) ? Math.max(-FREE_MAX_OFFSET, Math.min(FREE_MAX_OFFSET, Math.round(nx))) : 0;
+    const y = Number.isFinite(ny) ? Math.max(-FREE_MAX_OFFSET, Math.min(FREE_MAX_OFFSET, Math.round(ny))) : 0;
+    const s = Number.isFinite(ns) ? Math.round(Math.max(FREE_MIN_SCALE, Math.min(FREE_MAX_SCALE, ns)) * 100) / 100 : 1;
+    if (x === 0 && y === 0 && s === 1) return null;
+    return { x, y, s };
+  }
+  function sanitizeFree(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    let count = 0;
+    for (const key of Object.keys(raw)) {
+      if (count >= FREE_MAX_KEYS) break;
+      if (!FREE_KEY_RE.test(key)) continue;
+      const entry = sanitizeFreeEntry(raw[key]);
+      if (!entry) continue;
+      out[key] = entry;
+      count++;
+    }
+    return out;
+  }
+  /** Normalize a raw settings.layout object into { main, foot, sizes, size, free, version }. */
   function normalize(layout) {
     const l = layout && typeof layout === 'object' ? layout : {};
     // Any known button can live in either zone (dragged across); main wins on conflicts so ids stay unique.
@@ -63,6 +91,7 @@
       foot,
       sizes: sanitizeSizes(l.newtabSizes),
       size: clampSize(l.newtabSize, DEFAULT_SIZE),
+      free: sanitizeFree(l.newtabFree),
       version: LAYOUT_VERSION
     };
   }
@@ -78,6 +107,7 @@
 
   window.PGNewtab = {
     MAIN, FOOT, ALL, DEFAULT_MAIN, DEFAULT_FOOT, MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, LAYOUT_VERSION, ICON, LABEL,
-    clampSize, zoneOf, keyFor, sanitizeList, sanitizeSizes, normalize, sizeOf, isHidden
+    FREE_MIN_SCALE, FREE_MAX_SCALE, FREE_MAX_OFFSET, FREE_KEY_RE,
+    clampSize, zoneOf, keyFor, sanitizeList, sanitizeSizes, sanitizeFreeEntry, sanitizeFree, normalize, sizeOf, isHidden
   };
 })();

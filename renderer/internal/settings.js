@@ -579,6 +579,7 @@
     const lay = r.layout;
     mut('layout.newtabMain', lay.main); mut('layout.newtabFoot', lay.foot);
     mut('layout.newtabSizes', lay.sizes); mut('layout.newtabSize', lay.size);
+    if (lay.free !== undefined) mut('layout.newtabFree', lay.free);
     mut('layout.newtabLayoutVersion', lay.version || NM.LAYOUT_VERSION);
     return lay;
   }

@@ -134,6 +134,7 @@ const DEFAULT_SETTINGS = {
     newtabFoot: DEFAULT_NEWTAB_FOOT.slice(),
     newtabSizes: {},
     newtabSize: 44,
+    newtabFree: {},
     newtabLayoutVersion: 1
   },
   modules: {
