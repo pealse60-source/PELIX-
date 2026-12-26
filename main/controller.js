@@ -517,7 +517,7 @@ class BrowserWindowController {
         try { tab.wc.send('pelix:event', payload); } catch (_) {}
       }
     }
-    if (this.overlay && (this.overlay.kind === 'downloads' || this.overlay.kind === 'extensions')) this._sendOverlayData();
+    if (this.overlay && (this.overlay.kind === 'downloads' || this.overlay.kind === 'extensions' || this.overlay.kind === 'setup')) this._sendOverlayData();
   }
 
   // ── Overlay core ──────────────────────────────────────────────

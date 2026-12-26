@@ -2,7 +2,7 @@
 
 Легенда: `[x]` готово и проверено · `[~]` в разработке · `[ ]` ожидает · `[!]` реализовано, требует ручной проверки · `[-]` не реализовано/ограничение (см. `docs/LIMITATIONS.md`) · `[BLOCKED]` заблокировано.
 
-Последнее обновление: 2026-12-25.
+Последнее обновление: 2026-12-26.
 
 ## Исследование и фундамент
 - [x] Аудит окружения и инструментов.
@@ -138,3 +138,18 @@
 - [x] Тесты после изменений: `node --test tests\unit\` — **64/64 PASS**; `node tests\e2e.js` — **28/28 PASS** (лог `test-results/e2e-opt.log`).
 - [x] Обновлены `PERFORMANCE_BASELINE.md` (§8), `PERFORMANCE_ROADMAP.md` (P0), `docs/ARCHITECTURE.md`, `docs/HANDOFF.md`.
 - [!] Оговорка для мониторинга: Σ private `gpu-process` на этом стенде колеблется между запусками (~79–185 МБ); в официальном 3-раундовом прогоне private на уровне Chrome, но причина колебаний не локализована. `tabs10` проверяет 10 вкладок одного origin — для разных сайтов process-per-site создаёт отдельные renderer'ы, как и Chrome.
+
+## Кастомизация в стиле Opera GX (итерация 2026-12-26)
+
+Запрос пользователя: «делай всё на свой вкус, в стиле минимализм чтоб был похож на оперу джи икс». Сделаны пресет **GX Minimal**, компактная панель **«Быстрая настройка»** (Easy Setup) и полноценные библиотеки тем и курсоров.
+
+- [x] `renderer/shared/gx-presets.js` (`window.PGPresets`): 7 пресетов оформления, акценты, встроенные и живые обои; новый пресет **GX Minimal** — красно-чёрная палитра, квадратные вкладки, компактная плотность, radius 2, свечение 0.7, blur off, обои `carbon-pulse`. Пресет применяется как полный патч оформления (палитра + форма вкладок + плотность + обои).
+- [x] `renderer/overlay/overlay.js` + `overlay.css`: overlay kind `setup` — popover «Быстрая настройка» (392×720, справа под панелью, `persistent`, `focusReturn: 'chrome'`): пресеты, акценты, плотность, стиль вкладок, переключатели (закладки, музыка, боковая панель, вертикальные вкладки, свечение, размытие), 9 плиток обоев, «Сбросить», «Все настройки» → `pelix://settings/#appearance`. Открывается из меню (`activeTab` → `easySetup`) через `main/controller-ui.js openSetupPanel`; изменения применяются сразу: `setup:apply` → `applyAppearancePatch` (валидация `main/theme-codec.js`), `_sendState()` обновляет открытую панель.
+- [x] `main/theme-codec.js` + `main/ipc-internal.js`: библиотека «Мои темы» — `theme.save/apply/remove/export/import`, хранение в `personalization.customThemes` (лимит 30, повторное имя перезаписывает запись), экспорт/импорт `.pelix-theme.json` с валидацией; UI в `renderer/internal/settings.js` (сохранить/применить/удалить/экспорт/импорт).
+- [x] `renderer/shared/cursors.js` (`window.PGCursors`, `main/media.js` поддерживает `cursors`): «Системный», 4 встроенных SVG-курсора (`gx`, `blade`, `dot`, `cross`), импортированные `.cur/.ani/.png` из `media/cursors` через `pelix-media://`, удаление; выбор в `personalization.cursor`, применение к chrome/overlay/внутренним страницам через `--pelix-cursor` + `body.pelix-cur`. CSP внутренних страниц, chrome и overlay расширены `pelix-media:`; на всех страницах подключён `shared/cursors.js`.
+- [x] `locales/ru.json` и `locales/en.json`: ключи `menu.easySetup`, `setup.*`, `settings.preset.gx`, `settings.themeLib.*`, `settings.cursor*`; структура и плейсхолдеры совпадают (`tests/unit/i18n.test.js`).
+- [x] `tests/unit/themes.test.js`: валидаторы `theme-codec`, пресеты, курсоры, локали, статическая проводка; итого unit **79/79 PASS**.
+- [x] `tests/e2e.js`: +6 проверок (итого **34/34 PASS**): рендер «Моих тем» и курсоров; save/apply/overwrite/delete темы; встроенный и кастомный (PNG) курсор + удаление; Easy Setup — открытие/рендер, живое применение пресета GX/акцента/плотности/формы/свечения/обоев/сброса, «Все настройки» → `pelix://settings/#appearance`. Скриншоты `test-results/easy-setup.png`, `settings-cursor.png`, `settings-themes.png`.
+- [x] Обновлены `ROADMAP.md`, `CURRENT_FEATURES_INVENTORY.md` (§10), `docs/LIMITATIONS.md` (п.13), `docs/HANDOFF.md`, `README.md`.
+- [!] Ручная проверка: реальные `.cur/.ani`-курсоры, нативные диалоги экспорта/импорта тем и импорта курсоров, внешний вид GX Minimal на реальном профиле.
+- [ ] Пересборка `dist/` и установщика (`scripts/package.ps1` → `scripts/build-installer.ps1`) и E2E упакованной сборки — в этой итерации не выполнялись.

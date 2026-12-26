@@ -850,6 +850,267 @@ async function main() {
       } catch (_) {}
       try { cws.close(); } catch (_) {}
     }
+
+    // ── Easy Setup overlay, theme library and cursor themes ───────
+    await check('settings: My themes and Cursor cards render with shared presets', async () => {
+      logs = [];
+      await send('Page.bringToFront').catch(() => {});
+      await navigate('pelix://settings/#appearance', `location.hash.includes('appearance') && !!document.querySelector('.cursor-grid') && !!document.querySelector('.saved-grid')`, 10000);
+      const info = await evaluate(`(() => ({
+        saved: document.querySelectorAll('.saved-grid .saved-theme').length,
+        add: !!document.querySelector('.saved-grid .media-add'),
+        importBtn: [...document.querySelectorAll('.setting-actions .btn')].some((b) => /Импорт/.test(b.textContent)),
+        cursorCards: [...document.querySelectorAll('.cursor-grid .cursor-card .cap .grow')].map((x) => x.textContent.trim()),
+        active: ((document.querySelector('.cursor-grid .cursor-card.active .cap .grow') || {}).textContent || '').trim(),
+        presets: document.querySelectorAll('.preset-grid:not(.saved-grid) .preset').length,
+        gxPreset: [...document.querySelectorAll('.preset-grid:not(.saved-grid) .preset .nm')].some((x) => /GX/.test(x.textContent)),
+        objectText: document.body.innerText.includes('[object '),
+        models: !!(window.PGPresets && window.PGCursors && window.PGPresets.PRESETS.some((p) => p.id === 'gx'))
+      }))()`);
+      assert.equal(info.saved, 0);
+      assert.equal(info.add, true);
+      assert.equal(info.importBtn, true);
+      assert.deepEqual(info.cursorCards, ['Системный', 'GX Стрелка', 'Клинок', 'Точка', 'Прицел']);
+      assert.equal(info.active, 'Системный');
+      assert.equal(info.presets, 7, 'seven ready themes including GX Minimal');
+      assert.equal(info.gxPreset, true);
+      assert.equal(info.objectText, false);
+      assert.equal(info.models, true);
+      // Visual evidence for the Appearance section lower half.
+      await evaluate(`document.querySelector('.cursor-grid').scrollIntoView({ block: 'center' })`);
+      await sleep(250);
+      await screenshot('settings-cursor.png');
+      assert.deepEqual(logs, []);
+    });
+
+    await check('settings: save, apply, overwrite and delete a My themes entry', async () => {
+      logs = [];
+      const set = (p, value) => evaluate(`window.pelix.call('settings.set', { path: ${JSON.stringify(p)}, value: ${JSON.stringify(value)} })`);
+      const state = async () => (await evaluate(`window.pelix.call('state.get')`)).state;
+      // Give the page a distinctive look to save.
+      await set('theme.accent', '#123456'); await set('theme.tabStyle', 'pill'); await set('theme.density', 'compact');
+      await sleep(300);
+      await evaluate(`document.querySelector('.saved-grid .media-add').click()`);
+      assert.ok(await waitFor(`!!document.querySelector('.modal-back form input.input')`, 4000), 'save theme prompt did not open');
+      await evaluate(`(() => { const inp = document.querySelector('.modal-back form input.input'); inp.value = 'E2E Neon'; document.querySelector('.modal-back form button[type=submit]').click(); return true; })()`);
+      assert.ok(await waitFor(`(() => { const el = document.querySelector('.saved-theme .nm'); return !!el && el.textContent.trim() === 'E2E Neon'; })()`, 5000), 'saved theme card did not appear');
+      let st = await state();
+      let list = st.settings.personalization.customThemes || [];
+      assert.equal(list.length, 1);
+      assert.equal(list[0].name, 'E2E Neon');
+      assert.equal(list[0].theme.accent, '#123456');
+      assert.equal(list[0].theme.tabStyle, 'pill');
+      assert.equal(list[0].theme.density, 'compact');
+      assert.ok(list[0].id.indexOf('th-') === 0 && list[0].id.length > 8, 'saved theme id format: ' + list[0].id);
+      await screenshot('settings-themes.png');
+      // Change the live look, then click the saved theme card to apply it back.
+      await set('theme.accent', '#00ff00'); await set('theme.tabStyle', 'rounded'); await set('theme.density', 'comfortable');
+      await sleep(300);
+      await evaluate(`document.querySelector('.saved-theme').click()`);
+      assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.theme.accent === '#123456' && r.state.settings.theme.tabStyle === 'pill' && r.state.settings.theme.density === 'compact')`, 5000), 'saved theme was not applied');
+      // Saving under the same name overwrites in place instead of hitting the 30-theme limit.
+      await set('theme.accent', '#778899'); await sleep(250);
+      await evaluate(`document.querySelector('.saved-grid .media-add').click()`);
+      assert.ok(await waitFor(`!!document.querySelector('.modal-back form input.input')`, 4000), 'second save prompt did not open');
+      await evaluate(`(() => { const inp = document.querySelector('.modal-back form input.input'); inp.value = 'e2e neon'; document.querySelector('.modal-back form button[type=submit]').click(); return true; })()`);
+      assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => { const l = r.state.settings.personalization.customThemes || []; return l.length === 1 && l[0].theme.accent === '#778899'; })`, 5000), 'same-name save must overwrite and keep one entry');
+      // Delete via the trash button + confirm dialog.
+      assert.ok(await waitFor(`!!document.querySelector('.saved-row .icon-btn.danger')`, 4000), 'saved card action buttons missing');
+      await evaluate(`document.querySelector('.saved-row .icon-btn.danger').click()`);
+      assert.ok(await waitFor(`!!document.querySelector('.modal-back .modal .actions button[data-a="1"]')`, 4000), 'delete confirm did not open');
+      await evaluate(`document.querySelector('.modal-back .modal .actions button[data-a="1"]').click()`);
+      assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => (r.state.settings.personalization.customThemes || []).length === 0)`, 5000), 'theme was not removed');
+      assert.ok(await waitFor(`document.querySelectorAll('.saved-theme').length === 0`, 4000), 'saved theme card did not disappear');
+      assert.deepEqual(logs, []);
+    });
+
+    await check('settings: built-in and custom cursor themes apply and can be removed', async () => {
+      logs = [];
+      const set = (p, value) => evaluate(`window.pelix.call('settings.set', { path: ${JSON.stringify(p)}, value: ${JSON.stringify(value)} })`);
+      // Built-in cursor: click the GX card.
+      await evaluate(`document.querySelector('.cursor-card[title="GX Стрелка"]').click()`);
+      assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.personalization.cursor === 'gx') && document.body.classList.contains('pelix-cur') && document.documentElement.style.getPropertyValue('--pelix-cursor').includes('data:image/svg+xml')`, 5000), 'GX cursor did not apply to the internal page');
+      const gx = await evaluate(`(() => {
+        const act = document.querySelector('.cursor-card.active .cap .grow');
+        return { active: act ? act.textContent.trim() : '', css: getComputedStyle(document.body).cursor, prevs: document.querySelectorAll('.cursor-hint .cursor-svg').length };
+      })()`);
+      assert.equal(gx.active, 'GX Стрелка');
+      assert.ok(gx.css.indexOf('url("data:image/svg+xml') === 0, 'computed cursor must be the built-in SVG pointer: ' + gx.css);
+      assert.equal(gx.prevs, 4);
+      // Custom cursor: drop a real 1x1 PNG into the isolated profile's cursors folder, refresh the media list, select it.
+      const st0 = (await evaluate(`window.pelix.call('state.get')`)).state;
+      const cursorDir = path.join(st0.paths.profile, 'media', 'cursors');
+      fs.mkdirSync(cursorDir, { recursive: true });
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      fs.writeFileSync(path.join(cursorDir, 'e2e-cursor.png'), png);
+      const listed = await evaluate(`window.pelix.call('media.list', { kind: 'cursors', refresh: true })`);
+      assert.ok(listed.ok && listed.items.some((x) => x.file === 'e2e-cursor.png' && x.url.indexOf('pelix-media://p/cursors/') === 0), 'cursor media list must expose the imported PNG');
+      await set('personalization.cursor', 'e2e-cursor.png');
+      assert.ok(await waitFor(`document.querySelectorAll('.cursor-grid .cursor-card').length === 6 && document.documentElement.style.getPropertyValue('--pelix-cursor').includes('pelix-media://p/cursors/e2e-cursor.png')`, 5000), 'custom cursor card/pointer did not apply');
+      const custom = await evaluate(`(() => {
+        const act = document.querySelector('.cursor-card.active .cap .grow');
+        return { active: act ? act.textContent.trim() : '', hasRemove: !!document.querySelector('.cursor-card .rm'), css: getComputedStyle(document.body).cursor };
+      })()`);
+      assert.equal(custom.active, 'e2e-cursor');
+      assert.equal(custom.hasRemove, true);
+      assert.ok(custom.css.includes('pelix-media://p/cursors/e2e-cursor.png'), 'computed custom cursor: ' + custom.css);
+      // Remove it through the card's trash button: file is deleted and pointer returns to system.
+      await evaluate(`document.querySelector('.cursor-card .rm').click()`);
+      assert.ok(await waitFor(`!!document.querySelector('.modal-back .modal .actions button[data-a="1"]')`, 4000), 'cursor delete confirm did not open');
+      await evaluate(`document.querySelector('.modal-back .modal .actions button[data-a="1"]').click()`);
+      assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.personalization.cursor === 'system')`, 5000), 'cursor must fall back to system after removing the active custom file');
+      assert.ok(await waitFor(`!document.body.classList.contains('pelix-cur') && document.querySelectorAll('.cursor-grid .cursor-card').length === 5`, 4000), 'system cursor did not restore');
+      assert.equal(fs.existsSync(path.join(cursorDir, 'e2e-cursor.png')), false, 'removed cursor file must be deleted');
+      assert.deepEqual(logs, []);
+    });
+
+    // Overlay target: lives hidden from startup, connect to drive the Easy Setup panel.
+    let overlayTarget = null;
+    for (let i = 0; i < 40 && !overlayTarget; i++) {
+      try {
+        const list = await getJson(`http://127.0.0.1:${port}/json/list`);
+        overlayTarget = list.find((x) => /pelix:\/\/chrome\/overlay\.html/i.test(x.url));
+      } catch (_) {}
+      if (!overlayTarget) await sleep(150);
+    }
+    assert.ok(overlayTarget, 'overlay DevTools target not found');
+    const ows = new WebSocket(overlayTarget.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ows.onopen = res; ows.onerror = rej; });
+    let oseq = 0; const opend = new Map(); const oerrs = [];
+    ows.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.id && opend.has(msg.id)) {
+        const p = opend.get(msg.id); opend.delete(msg.id);
+        if (msg.error) p.reject(new Error(JSON.stringify(msg.error))); else p.resolve(msg.result);
+        return;
+      }
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        oerrs.push('[exception] ' + ((d.exception && d.exception.description) || d.text));
+      } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+        oerrs.push('[log.error] ' + msg.params.entry.text + ' ' + (msg.params.entry.url || ''));
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        oerrs.push('[console.error] ' + msg.params.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' '));
+      }
+    };
+    const osend = (method, params) => new Promise((resolve, reject) => {
+      const id = ++oseq;
+      const timer = setTimeout(() => {
+        if (!opend.has(id)) return;
+        opend.delete(id);
+        reject(new Error(`overlay CDP ${method} timed out after 30s`));
+      }, 30000);
+      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      opend.set(id, { resolve: done(resolve), reject: done(reject) });
+      ows.send(JSON.stringify({ id, method, params: params || {} }));
+    });
+    const oeval = async (expression) => {
+      const r = await osend('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error('overlay eval failed: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
+      return r.result ? r.result.value : undefined;
+    };
+    const owait = async (expression, timeout = 6000) => {
+      const started = Date.now();
+      while (Date.now() - started < timeout) {
+        try { if (await oeval(expression)) return true; } catch (_) {}
+        await sleep(120);
+      }
+      return false;
+    };
+    try {
+      await osend('Runtime.enable'); await osend('Log.enable'); await osend('Page.enable');
+
+      await check('Easy Setup overlay: opens from the Easy Setup action and renders the quick controls', async () => {
+        logs = []; oerrs.length = 0;
+        const opened = await evaluate(`window.pelix.call('action', { id: 'easySetup' })`);
+        assert.ok(opened && opened.ok, 'easySetup action call failed');
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => !!r.state.overlayOpen && r.state.overlayOpen.kind === 'setup')`, 5000), 'overlayOpen must report the setup panel');
+        assert.ok(await owait(`(() => {
+          const p = document.querySelector('.ov-setup');
+          return !!p && document.querySelectorAll('.st-presets .st-preset').length === 7
+            && document.querySelectorAll('.st-swatches .st-swatch').length === 6
+            && document.querySelectorAll('.st-segbtn').length === 5
+            && document.querySelectorAll('.st-chips .st-chip').length === 6
+            && document.querySelectorAll('.st-walls .st-wall').length === 9
+            && !!document.querySelector('.st-foot [data-st-reset]');
+        })()`, 6000), 'Easy Setup controls did not render');
+        const info = await oeval(`(() => {
+          const p = document.querySelector('.ov-setup'); const r = p.getBoundingClientRect();
+          return {
+            w: Math.round(r.width), h: Math.round(r.height),
+            title: (p.querySelector('.st-title') || {}).textContent,
+            badge: (p.querySelector('.st-badge') || {}).textContent,
+            presets: [...p.querySelectorAll('.st-preset-nm')].map((x) => x.textContent.trim()),
+            walls: [...p.querySelectorAll('.st-wall-nm')].map((x) => x.textContent.trim()),
+            wallNoneIcon: !!(p.querySelector('.st-wall.none .st-wall-ic svg') || p.querySelector('.st-wall.none .st-wall-ic span')),
+            liveThumbs: [...p.querySelectorAll('.st-wall.live')].map((x) => Math.round(x.getBoundingClientRect().height)),
+            objectText: p.innerText.includes('[object '),
+            bg: getComputedStyle(p).backgroundColor,
+            overflow: getComputedStyle(p.querySelector('.st-body')).overflowY
+          };
+        })()`);
+        assert.equal(info.title, 'Быстрая настройка');
+        assert.equal(info.badge, 'GX');
+        assert.ok(info.w >= 320 && info.w <= 392, 'panel width (' + info.w + ')');
+        assert.ok(info.h >= 340 && info.h <= 730, 'panel height (' + info.h + ')');
+        assert.ok(info.presets.includes('GX Минимал'), 'presets: ' + info.presets.join(', '));
+        assert.equal(info.walls.length, 9);
+        assert.ok(info.walls.includes('Без обоев'));
+        assert.equal(info.wallNoneIcon, true, 'no-wallpaper tile shows its icon');
+        assert.ok(info.liveThumbs.every((h) => h >= 30), 'live wallpaper thumbs need a real size: ' + info.liveThumbs.join(','));
+        assert.equal(info.objectText, false);
+        assert.equal(info.overflow, 'auto');
+        assert.notEqual(info.bg, 'rgba(0, 0, 0, 0)', 'panel must have a surface background');
+        const shot = await osend('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(RESULTS, 'easy-setup.png'), Buffer.from(shot.data, 'base64'));
+        assert.deepEqual(logs, []);
+        assert.deepEqual(oerrs, []);
+      });
+
+      await check('Easy Setup overlay: GX preset, accent, shape, glow and wallpaper apply live inside the open panel', async () => {
+        logs = []; oerrs.length = 0;
+        await oeval(`document.querySelector('.st-preset[data-st-preset="gx"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => {
+          const s = r.state.settings, t = s.theme;
+          return t.accent === '#ff2a3d' && t.tabStyle === 'square' && t.density === 'compact' && t.radius === 2 && t.blur === false && s.startPage.wallpaper.type === 'builtin' && s.startPage.wallpaper.value === 'carbon-pulse';
+        })`, 6000), 'GX preset patch was not applied');
+        assert.ok(await owait(`!!document.querySelector('.st-preset[data-st-preset="gx"].active') && !!document.querySelector('.st-wall[data-st-wall="carbon-pulse"].active')`, 5000), 'Easy Setup did not refresh to the active GX preset');
+        await oeval(`document.querySelector('.st-wall[data-st-wall="eclipse"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.startPage.wallpaper.type === 'live' && r.state.settings.startPage.wallpaper.value === 'eclipse')`, 5000), 'live wallpaper tile did not apply');
+        assert.ok(await owait(`!!document.querySelector('.st-wall[data-st-wall="eclipse"].active')`, 4000), 'live wallpaper tile did not become active');
+        await oeval(`document.querySelector('.st-swatch[data-st-accent="blue"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => { const t = r.state.settings.theme; return t.accent === '#3b82f6' && t.accent2 === '#60a5fa' && t.glow === '#3b82f6'; })`, 5000), 'accent swatch did not apply');
+        assert.ok(await owait(`!!document.querySelector('.st-swatch[data-st-accent="blue"].active')`, 4000), 'accent swatch did not become active');
+        await oeval(`document.querySelector('.st-segbtn[data-st-seg="density"][data-val="comfortable"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.theme.density === 'comfortable')`, 5000), 'density segment did not apply');
+        await oeval(`document.querySelector('.st-segbtn[data-st-seg="tabStyle"][data-val="pill"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.theme.tabStyle === 'pill')`, 5000), 'tab style segment did not apply');
+        assert.ok(await owait(`!!document.querySelector('.st-segbtn[data-st-seg="tabStyle"][data-val="pill"].active')`, 4000), 'tab style segment did not become active');
+        await oeval(`document.querySelector('.st-chip[data-st-tg="glow"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.theme.glowStrength === 0)`, 5000), 'glow chip did not turn glow off');
+        assert.ok(await owait(`!document.querySelector('.st-chip[data-st-tg="glow"]').classList.contains('active')`, 4000), 'glow chip stayed active at zero strength');
+        await oeval(`document.querySelector('.st-chip[data-st-tg="glow"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.settings.theme.glowStrength === 0.55)`, 5000), 'glow chip did not restore glow');
+        // Reset returns to the first full preset (crimson): palette + shape, wallpaper untouched.
+        await oeval(`document.querySelector('.st-foot [data-st-reset]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => { const t = r.state.settings.theme; return t.bg === '#07070a' && t.tabStyle === 'rounded' && t.density === 'comfortable' && t.radius === 10 && t.blur === true && t.accent === '#ff2a3d'; })`, 6000), 'reset did not apply the default crimson preset');
+        assert.ok(await owait(`!!document.querySelector('.st-preset[data-st-preset="crimson"].active') && !document.querySelector('.st-preset[data-st-preset="gx"].active')`, 4000), 'reset did not refresh the active preset mark');
+        assert.deepEqual(logs, []);
+        assert.deepEqual(oerrs, []);
+      });
+
+      await check('Easy Setup overlay: "All settings" closes the panel and opens Settings → Appearance', async () => {
+        logs = []; oerrs.length = 0;
+        await oeval(`document.querySelector('.st-foot [data-ov="st-settings"]').click()`);
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.overlayOpen === null)`, 5000), 'overlay must close when opening Settings');
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => { const t = (r.state.tabs || []).find((x) => x.id === r.state.activeTabId); return !!t && String(t.url).indexOf('pelix://settings/#appearance') === 0; })`, 6000), 'Settings #appearance must become the active tab');
+        assert.ok(await waitFor(`window.pelix.call('state.get').then((r) => r.state.overlayOpen === null)`, 1000));
+        assert.deepEqual(logs, []);
+        assert.deepEqual(oerrs, []);
+      });
+    } finally {
+      try { ows.close(); } catch (_) {}
+    }
   } catch (err) {
     failed++;
     results.push('FATAL ' + (err && err.stack || err));

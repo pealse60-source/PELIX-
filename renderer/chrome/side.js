@@ -62,6 +62,7 @@
     els.side.style.setProperty('--sbw', `${sbw}px`);
     els.vtCol.hidden = !(vtw > 0);
     els.sb.hidden = !(sbw > 0);
+    if (window.PGCursors) window.PGCursors.apply(s, st.media && st.media.cursors, document);
   }
 
   // ── Vertical tabs ─────────────────────────────────────────────

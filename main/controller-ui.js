@@ -4,6 +4,7 @@ const { clipboard, shell, dialog } = require('electron');
 const { buildSearchUrl } = require('./url-utils');
 const { log } = require('./logger');
 const { GROUP_COLORS } = require('./tab-manager');
+const themeCodec = require('./theme-codec');
 
 const proto = require('./controller').BrowserWindowController.prototype;
 
@@ -119,6 +120,7 @@ proto.openMainMenu = function (rect) {
       { id: 'clearData', label: t('menu.clearData') }
     ] },
     { separator: true },
+    { id: 'easySetup', label: t('menu.easySetup'), icon: 'palette' },
     { id: 'settings', label: t('menu.settings'), icon: 'settings', shortcut: this._key('settings') },
     { id: 'about', label: t('menu.about'), icon: 'info' },
     { separator: true },
@@ -129,7 +131,7 @@ proto.openMainMenu = function (rect) {
     bookmarks: 'bookmarksManager', extensions: 'extensions', passwords: 'passwords', monitor: 'monitor', hotkeys: 'hotkeys',
     clearData: 'settings:privacy', settings: 'settings', about: 'settings:about', exit: 'exit', screenshot: 'screenshot',
     pip: 'pip', translatePage: 'translatePage', splitView: 'splitView', fullscreen: 'fullscreen', zoomIn: 'zoomIn', zoomOut: 'zoomOut', zoomReset: 'zoomReset',
-    toggleBookmarksBar: 'bookmarksBar', toggleMusicBar: 'musicBar', toggleSidebar: 'toggleSidebar'
+    toggleBookmarksBar: 'bookmarksBar', toggleMusicBar: 'musicBar', toggleSidebar: 'toggleSidebar', easySetup: 'easySetup'
   };
   return this.openPointMenu({
     items, x: ax, y: ay, width: 304, onSelect: (itemId) => {
@@ -161,6 +163,25 @@ proto.openExtensionsPanel = function (rect) {
     anchor: { mode: 'popover', x: ax, y: ay, align: 'right' }, size: { width: 430, height: 540 },
     focus: true, focusReturn: 'chrome', persistent: true
   });
+};
+
+// “Easy Setup”: a compact Opera GX-style quick-customization panel (presets, accent, density, wallpaper, panels).
+proto.openSetupPanel = function (rect) {
+  const sx = this.sideMetrics.sideW || 0;
+  const ax = sx + (rect ? rect.x + rect.width : this.win.getContentBounds().width - 10);
+  const ay = (rect ? rect.y + rect.height : this.chromeHeight) + 6;
+  this.setOverlay('setup', {
+    anchor: { mode: 'popover', x: ax, y: ay, align: 'right' }, size: { width: 392, height: 720 },
+    focus: true, focusReturn: 'chrome', persistent: true, tag: 'setup'
+  });
+};
+
+/** Apply an appearance-only patch coming from the Easy Setup overlay. Returns the accepted subset. */
+proto.applyAppearancePatch = function (patch) {
+  const clean = themeCodec.sanitizePatch(patch);
+  const n = themeCodec.applyPatch(this.ctx.settings, clean);
+  if (n) this.app.windows.broadcastState();
+  return { ok: true, applied: n };
 };
 
 proto.showTabContextMenu = function (tab, wx, wy) {
@@ -560,6 +581,15 @@ proto.handleOverlayCommand = async function (cmd) {
         return;
       }
       case 'split:end': this.closeOverlay(true); this.pushState(true); return;
+      case 'setup:apply': {
+        // Accepted keys are validated by theme-codec; broadcastState() refreshes chrome, side, overlay and pages.
+        this.applyAppearancePatch(cmd.patch);
+        return;
+      }
+      case 'setup:openSettings':
+        this.closeOverlay(true);
+        this.openInternal('settings', { hash: 'appearance' });
+        return;
       default: return;
     }
   } catch (err) {

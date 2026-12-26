@@ -93,6 +93,7 @@
     els.app.classList.toggle('full', !!m.full);
     const scale = Math.max(0.85, Math.min(1.25, Number(th.uiScale) || 1));
     els.app.style.zoom = scale === 1 ? '' : String(scale);
+    if (window.PGCursors) window.PGCursors.apply(s, st.media && st.media.cursors, document);
   }
 
   // ── Workspaces ────────────────────────────────────────────────

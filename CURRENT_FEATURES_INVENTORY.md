@@ -146,16 +146,16 @@
 
 | Возможность | Где | Статус | В прототипе | Перенос |
 |---|---|---|---|---|
-| Темы: тёмная, светлая, AMOLED, пользовательские, библиотека, preview | `renderer/shared`, `internal/settings.*` | [x] код; E2E только рендер страницы настроек без ошибок; [!] ручное | [-] | WebUI (без изменений) |
+| Темы: тёмная, светлая, AMOLED, пользовательские, библиотека «Мои темы», preview; пресеты оформления (включая GX Minimal) и попап «Быстрая настройка» (Easy Setup) | `renderer/shared/gx-presets.js`, `main/theme-codec.js`, `renderer/internal/settings.*`, `renderer/overlay/overlay.*` | [x] unit (`themes.test.js`); E2E (рендер, save/apply/overwrite/delete, Easy Setup live-применение пресета/акцента/формы/обоев/сброса, переход в Настройки); [!] экспорт/импорт `.pelix-theme.json` — нативный диалог, ручное | [-] | WebUI (без изменений) |
 | Раскладка: позиция вкладок, сайдбар, плотность, масштаб, анимации, свечение, прозрачность | `toolbar-model.js`, `toolbar-layout.js`, настройки | [x] unit (`defaults.test.js` частично, `toolbar.test.js`); [x] код; [!] ручное | [-] | WebUI |
 | Обои: встроенные + импорт (PNG/JPG/WebP/GIF/BMP/AVIF, видео MP4/WebM/M4V ≤200 МБ), удаление, затемнение | `media.js`, `renderer/shared`, настройки | [x] код; E2E (фон newtab, галерея обоев в настройках); [!] импорт/видео — ручное | [-] | WebUI + `pelix-media://` |
 | Живые обои: 4 Canvas-сцены (eclipse, mist, grid, ash), 30/60 FPS, пауза в скрытой вкладке/Game Mode, остановка при выключенных модулях | `renderer/shared/live-walls.js`, `newtab.js` | [x] E2E (анимация, пауза в Game Mode, возобновление, галерея/превью в настройках) | [-] | WebUI (без изменений) |
 | Звуки интерфейса: 9 WAV-событий, модуль «Звуки», громкость, группы, прослушивание; silent системных уведомлений | `renderer/shared/sounds.js`, `assets/sounds`, `window-manager.js`, настройки | [x] E2E (проводка/плей/мьют/выключенный модуль, превью в настройках), код | [-] | WebUI + `SoundService` |
-| Библиотеки: анимации, звуки, курсоры (+импорт/удаление), обои, эффекты | `renderer/internal/settings.*`, `media.js` | [x] код; E2E (рендер страницы настроек, галерея обоев); [!] импорт/удаление — ручное | [-] | WebUI |
+| Библиотеки: анимации, звуки, обои, эффекты; «Мои темы» (save/apply/remove/export/import); курсоры (встроенные + импорт/удаление) | `renderer/internal/settings.*`, `main/media.js`, `main/theme-codec.js` | [x] unit + E2E (темы, курсоры); [!] нативные диалоги импорта/экспорта — ручное | [-] | WebUI |
 | Боковая панель: сайты add/remove/reorder, сворачивание, закрепление, открытие во вкладке | `renderer/chrome/side.*`, `controller.js` | [x] код; [!] ручное | [-] | WebUI + `sideView`-аналог |
 | Музыкальная полоса в chrome | `renderer/chrome` | [x] код; [!] ручное | [-] | WebUI |
 | Панель кнопок (тулбар): перемещение/размер 24–48 px/скрытие/сброс, редактор на панели и WYSIWYG в настройках, миграция раскладок | `toolbar-model.js`, `main/toolbar-layout.js`, `renderer/chrome`, `settings.js` | [x] unit (`toolbar.test.js` 8 тестов) + E2E (5 проверок: дефолты, layout IPC, правка на панели, WYSIWYG и синхронизация с chrome, отсутствие ошибок консоли) | [-] | WebUI + C++-валидатор раскладки (или оставить JS в WebUI) |
-| Курсоры: встроенные/пользовательские для UI браузера | `renderer/shared`, настройки | [x] код; [!] ручное; ограничение п.13 | [-] | WebUI + `ui::CursorLoader` (для нативных областей) |
+| Курсоры: системный, 4 встроенных SVG-темы (gx, blade, dot, cross), импорт `.cur/.ani/.png` и удаление; применяются к chrome/overlay/внутренним страницам | `renderer/shared/cursors.js`, `renderer/internal/settings.*`, `main/media.js` | [x] unit (`themes.test.js`); E2E (встроенный gx, кастомный PNG через `pelix-media://`, удаление и возврат к системному); [!] реальные `.cur/.ani` — ручное; ограничение п.13 | [-] | WebUI + `ui::CursorLoader` (для нативных областей) |
 
 ## 11. Горячие клавиши
 

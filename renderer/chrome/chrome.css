@@ -259,3 +259,6 @@ input { font: inherit; color: inherit; }
    prefers-reduced-motion flag is intentionally not consulted. */
 .chrome.anim-off *, .chrome.anim-off *::before, .chrome.anim-off *::after { animation: none !important; transition: none !important; }
 .chrome.anim-off::after { animation: none !important; }
+
+/* Cursor theme (renderer/shared/cursors.js): applies only when a built-in or imported cursor is active. */
+body.pelix-cur, body.pelix-cur * { cursor: var(--pelix-cursor) !important; }

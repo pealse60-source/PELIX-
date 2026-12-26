@@ -169,6 +169,7 @@ proto.runAction = async function (action, opts = {}) {
     case 'downloads': this.openInternal('downloads'); return;
     case 'bookmarksManager': this.openInternal('bookmarks'); return;
     case 'settings': this.openInternal('settings'); return;
+    case 'easySetup': this.openSetupPanel(); return;
     case 'settings:privacy': this.openInternal('settings', { hash: 'privacy' }); return;
     case 'settings:about': this.openInternal('settings', { hash: 'about' }); return;
     case 'hotkeys': this.openInternal('settings', { hash: 'hotkeys' }); return;

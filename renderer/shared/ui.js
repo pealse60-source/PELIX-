@@ -68,7 +68,7 @@
       const n = parseInt(h, 16);
       return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
     },
-    applyTheme(settings) {
+    applyTheme(settings, mediaCursors) {
       const th = (settings && settings.theme) || {};
       const r = document.documentElement.style;
       const set = (k, v) => { if (v !== undefined && v !== null && v !== '') r.setProperty(k, v); };
@@ -81,21 +81,8 @@
       document.body.classList.toggle('no-anim', anim === 'off' || anim === 'reduced');
       const scale = Number(th.uiScale) || 1;
       document.body.style.zoom = String(Math.max(0.8, Math.min(1.5, scale)));
-      // Custom cursor (applies to browser pages; the chrome bar keeps the system cursor).
-      let cur = 'system';
-      try {
-        const p = settings && settings.personalization;
-        if (p && p.cursor && p.cursor !== 'system') {
-          const list = (settings && settings._cursors) || null;
-          if (list) {
-            const f = list.find((x) => x.file === p.cursor || x.name === p.cursor);
-            if (f) cur = `url("${f.url}"), auto`;
-          }
-        }
-      } catch (_) {}
-      document.documentElement.style.cursor = cur === 'system' ? '' : '';
-      if (cur !== 'system') document.documentElement.style.setProperty('--custom-cursor', cur); else document.documentElement.style.removeProperty('--custom-cursor');
-      if (cur !== 'system') document.body.style.cursor = cur; else document.body.style.removeProperty('cursor');
+      // Cursor theme: built-in pointer, imported .cur/.ani/.png (pelix-media) or the system cursor.
+      if (window.PGCursors) window.PGCursors.apply(settings, mediaCursors || (PG.state && PG.state.media && PG.state.media.cursors));
     },
     formatBytes(n) {
       const v = Number(n) || 0;
@@ -165,7 +152,7 @@
       if (st && st.state) {
         PG.state = st.state;
         PG.private = !!(st.state.app && st.state.app.isPrivate);
-        PG.applyTheme(st.state.settings);
+        PG.applyTheme(st.state.settings, st.state.media && st.state.media.cursors);
       }
       document.title = `${PG.t(opts.titleKey || 'app.name')} — PELIX`;
       if (opts.header !== false) PG.mountHeader(opts.active || '');
@@ -174,7 +161,7 @@
         if (!msg || msg.type !== 'state' || !msg.state) return;
         const prevLang = PG.lang;
         PG.state = msg.state;
-        PG.applyTheme(msg.state.settings);
+        PG.applyTheme(msg.state.settings, msg.state.media && msg.state.media.cursors);
         if (msg.state.settings.language && msg.state.settings.language !== prevLang) {
           PG.call('i18n.dict', { lang: msg.state.settings.language }).then((r) => {
             if (!r || !r.ok) return;

@@ -31,22 +31,11 @@
     { id: 'ember-horizon', key: 'settings.wp.emberHorizon' },
     { id: 'graphite-grid', key: 'settings.wp.graphiteGrid' }
   ];
-  const PRESETS = [
-    { id: 'crimson', mode: 'dark', colors: { accent: '#ff2a3d', accent2: '#ff6372', glow: '#ff1f3d', bg: '#07070a', surface: '#111015', surface2: '#1a1820', text: '#f3eef0', muted: '#9f959b' } },
-    { id: 'ember', mode: 'dark', colors: { accent: '#ff7a1a', accent2: '#ffb15c', glow: '#ff7a1a', bg: '#0c0705', surface: '#17100c', surface2: '#211712', text: '#fff3ea', muted: '#b39b8c' } },
-    { id: 'violet', mode: 'dark', colors: { accent: '#8b5cf6', accent2: '#c084fc', glow: '#8b5cf6', bg: '#0a0714', surface: '#130e22', surface2: '#1b1430', text: '#f3eeff', muted: '#a29ac0' } },
-    { id: 'midnight', mode: 'dark', colors: { accent: '#3b82f6', accent2: '#60a5fa', glow: '#3b82f6', bg: '#060812', surface: '#0d1222', surface2: '#141b32', text: '#eef2ff', muted: '#8f9bbd' } },
-    { id: 'emerald', mode: 'dark', colors: { accent: '#10b981', accent2: '#34d399', glow: '#10b981', bg: '#05100d', surface: '#0b1a16', surface2: '#112622', text: '#ecfdf5', muted: '#8fb3a7' } },
-    { id: 'light', mode: 'light', colors: { accent: '#e11d48', accent2: '#fb7185', glow: '#e11d48', bg: '#f4f5fa', surface: '#ffffff', surface2: '#e9ecf5', text: '#171922', muted: '#5d657a' } }
-  ];
-  const ACCENTS = [
-    { id: 'crimson', c: '#ff2a3d', c2: '#ff6372' },
-    { id: 'ember', c: '#ff7a1a', c2: '#ffb15c' },
-    { id: 'rose', c: '#f43f5e', c2: '#fda4af' },
-    { id: 'violet', c: '#8b5cf6', c2: '#c084fc' },
-    { id: 'blue', c: '#3b82f6', c2: '#60a5fa' },
-    { id: 'emerald', c: '#10b981', c2: '#34d399' }
-  ];
+  // Presets and accent swatches are shared with the Easy Setup overlay (renderer/shared/gx-presets.js).
+  const GXP = window.PGPresets;
+  const PRESETS = GXP.PRESETS;
+  const ACCENTS = GXP.ACCENTS;
+  const CURSORS = window.PGCursors;
   const TM = window.PGToolbar;
   const NM = window.PGNewtab;
   const DEFAULT_TILES = [
@@ -161,10 +150,152 @@
   }
 
   // ── Appearance ────────────────────────────────────────────────
-  function presetMatches(p) { const th = cur().theme || {}; return String(th.accent || '').toLowerCase() === p.colors.accent && String(th.bg || '').toLowerCase() === p.colors.bg && (th.mode || 'dark') === p.mode; }
+  function presetMatches(p) { return GXP.matchPreset(cur().theme, p); }
   async function applyPreset(p) {
-    for (const k of ['accent', 'accent2', 'glow', 'bg', 'surface', 'surface2', 'text', 'muted']) await sv(`theme.${k}`, p.colors[k]);
-    await sv('theme.mode', p.mode);
+    // A preset is a full look: palette + chrome shape (tabs, density, radius, glow, blur) + optional wallpaper.
+    const patch = GXP.presetPatch(p);
+    for (const k of Object.keys(patch)) await sv(k, patch[k]);
+  }
+
+  // ── My themes: save the current look, re-apply it later, export/import .pelix-theme.json ──
+  const THEME_ERR = {
+    invalid_name: 'settings.themeLib.errName', limit_reached: 'settings.themeLib.errLimit',
+    too_large: 'settings.themeLib.errLarge', invalid_json: 'settings.themeLib.errJson',
+    invalid_format: 'settings.themeLib.errFormat', unsupported_version: 'settings.themeLib.errVersion',
+    empty_theme: 'settings.themeLib.errEmpty', read_failed: 'settings.themeLib.errRead', not_found: 'settings.themeLib.errNotFound'
+  };
+  function themeErr(r) { toast(r && THEME_ERR[r.error] ? t(THEME_ERR[r.error]) : ((r && r.error) || t('toast.actionFailed')), 'error'); }
+  function savedThemes() { const p = cur().personalization || {}; return Array.isArray(p.customThemes) ? p.customThemes : []; }
+  async function saveCurrentTheme() {
+    const list = savedThemes();
+    const res = await promptForm({
+      title: t('settings.themeLib.saveTitle'), submitLabel: t('settings.themeLib.save'),
+      fields: [{ name: 'name', label: t('settings.themeLib.nameLabel'), value: `PELIX ${list.length + 1}`, placeholder: t('settings.themeLib.namePlaceholder'), maxLength: 40 }]
+    });
+    if (!res) return;
+    const name = String(res.name || '').trim();
+    if (!name) { toast(t('settings.themeLib.errName'), 'error'); return; }
+    const r = await call('theme.save', { name });
+    if (!r || !r.ok) { themeErr(r); return; }
+    toast(t('settings.themeLib.saved', { name: r.item.name }), 'ok');
+    await refreshState(); requestRender(true);
+  }
+  async function applySavedTheme(item) {
+    const r = await call('theme.apply', { id: item.id });
+    if (!r || !r.ok) { themeErr(r); return; }
+    toast(t('settings.themeLib.applied', { name: item.name }), 'ok');
+    await refreshState(); requestRender(true);
+  }
+  async function removeSavedTheme(item) {
+    const ok = await PG.confirmDialog({ title: t('settings.themeLib.remove'), message: t('settings.themeLib.removeConfirm', { name: item.name }), confirmLabel: t('settings.themeLib.remove'), danger: true });
+    if (!ok) return;
+    const r = await call('theme.remove', { id: item.id });
+    if (!r || !r.ok) { themeErr(r); return; }
+    await refreshState(); requestRender(true);
+  }
+  async function exportSavedTheme(item) {
+    const r = await call('theme.export', { id: item.id });
+    if (!r || !r.ok) { themeErr(r); return; }
+    if (r.canceled) return;
+    toast(t('settings.themeLib.exported', { name: item.name }), 'ok');
+  }
+  async function importTheme() {
+    const r = await call('theme.import');
+    if (!r || !r.ok) { themeErr(r); return; }
+    if (r.canceled) return;
+    toast(t('settings.themeLib.imported', { name: r.item.name }), 'ok');
+    await refreshState(); requestRender(true);
+  }
+  function themeLibraryCard() {
+    const card = PU.card({ title: t('settings.themeLib.title'), icon: 'bookmark', desc: t('settings.themeLib.desc') });
+    const list = savedThemes();
+    const grid = h('div', { class: 'preset-grid saved-grid' });
+    for (const item of list) {
+      const th = item.theme || {};
+      const bars = h('div', { class: 'bars' }, [th.bg, th.surface, th.surface2, th.accent, th.accent2].map((c) => h('span', { style: { background: c || 'transparent' } })));
+      grid.appendChild(h('div', {
+        class: 'preset saved-theme', role: 'button', tabindex: '0', title: t('settings.themeLib.applyTitle', { name: item.name }),
+        onClick: () => applySavedTheme(item),
+        onKeydown: (e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applySavedTheme(item); } }
+      },
+      bars,
+      h('div', { class: 'saved-row' },
+        h('span', { class: 'nm grow', text: item.name }),
+        h('button', { class: 'icon-btn', type: 'button', title: t('settings.themeLib.export'), 'aria-label': t('settings.themeLib.export'), html: PG.icon('download', 13), onClick: (e) => { e.stopPropagation(); exportSavedTheme(item); } }),
+        h('button', { class: 'icon-btn danger', type: 'button', title: t('settings.themeLib.remove'), 'aria-label': t('settings.themeLib.remove'), html: PG.icon('trash', 13), onClick: (e) => { e.stopPropagation(); removeSavedTheme(item); } })
+      )));
+    }
+    grid.appendChild(h('button', { class: 'media-add', type: 'button', onClick: saveCurrentTheme }, icon('plus', 22), h('span', { text: t('settings.themeLib.save') })));
+    card.appendChild(grid);
+    card.appendChild(h('div', { class: 'setting-actions mt12' },
+      btn(t('settings.themeLib.import'), 'sm', importTheme, 'upload'),
+      h('span', { class: 'note', text: t('settings.themeLib.exportHint') })));
+    return card;
+  }
+
+  // ── Cursor theme: system, built-in neon pointers, or an imported .cur/.ani/.png from <profile>/media/cursors ──
+  async function importCursor() {
+    const r = await call('media.import', { kind: 'cursors' });
+    if (!r || !r.ok) { errToast(r); return; }
+    if (r.canceled) return;
+    const imported = r.imported || [], skipped = r.skipped || [];
+    if (imported.length) {
+      toast(t('settings.cursorImported', { n: imported.length }), 'ok');
+      await sv('personalization.cursor', imported[imported.length - 1].file);
+    } else if (skipped.length) toast(t('settings.cursorImportNone'), 'error');
+    await refreshState(); requestRender(true);
+  }
+  function cursorCard(st, s) {
+    const p = s.personalization || {};
+    const curId = typeof p.cursor === 'string' && p.cursor ? p.cursor : 'system';
+    const card = PU.card({ title: t('settings.cursor'), icon: 'mouse', desc: t('settings.cursorDesc') });
+    const grid = h('div', { class: 'cursor-grid' });
+    const pick = async (id) => { if (await sv('personalization.cursor', id)) requestRender(false); };
+    const item = (id, label, style, ic, extra, preview) => h('div', {
+      class: `cursor-card${curId === id ? ' active' : ''}`, role: 'button', tabindex: '0', title: label,
+      onClick: () => pick(id),
+      onKeydown: (e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(id); } }
+    },
+    h('span', { class: 'cursor-prev', style: style || {} }, preview || (ic ? h('span', { html: PG.icon(ic, 22) }) : null)),
+    h('span', { class: 'cap' }, h('span', { class: 'grow', text: label }), curId === id ? icon('check', 14) : null),
+    extra || null);
+
+    grid.appendChild(item('system', t('settings.cursors.system'), null, 'mouse'));
+    const builtin = CURSORS ? CURSORS.BUILTIN : [];
+    for (const b of builtin) {
+      // Each built-in tile shows its actual pointer glyph; hovering the tile applies the real cursor.
+      const hover = CURSORS.cssValue(b);
+      grid.appendChild(item(b.id, t(b.key), hover ? { cursor: hover } : null, null, null,
+        h('img', { class: 'cursor-svg cursor-svg-lg', src: CURSORS.dataUri(b), alt: '', draggable: 'false' })));
+    }
+    const custom = (st.media && st.media.cursors) || [];
+    for (const m of custom) {
+      const url = String(m.url || '').replace(/"/g, '%22');
+      const isPng = /\.png$/i.test(m.file || '');
+      grid.appendChild(item(m.file, m.name,
+        { cursor: `url("${url}") 4 4, default`, backgroundImage: isPng ? `url("${url}")` : null, backgroundSize: '34px 34px', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' },
+        isPng ? null : 'mouse',
+        h('button', { class: 'rm', type: 'button', title: t('settings.cursorRemove'), 'aria-label': t('settings.cursorRemove'), html: PG.icon('trash', 13), onClick: async (e) => {
+          e.stopPropagation();
+          const ok = await PG.confirmDialog({ title: t('settings.cursorRemove'), message: t('settings.cursorRemoveConfirm', { name: m.name }), confirmLabel: t('settings.cursorRemove'), danger: true });
+          if (!ok) return;
+          const r = await call('media.remove', { kind: 'cursors', file: m.file });
+          if (!r || !r.ok) { errToast(r); return; }
+          if (curId === m.file) await sv('personalization.cursor', 'system');
+          await refreshState(); requestRender(true);
+        } })));
+    }
+    card.appendChild(grid);
+    if (builtin.length) {
+      // Static hint strip under the grid; the tiles themselves preview the real pointer on hover.
+      const previews = CURSORS ? builtin.map((b) => h('img', { class: 'cursor-svg', src: CURSORS.dataUri(b), alt: '', title: t(b.key), draggable: 'false' })) : [];
+      card.appendChild(h('div', { class: 'cursor-hint' }, h('span', { class: 'note', text: t('settings.cursorHoverHint') }), ...previews));
+    }
+    card.appendChild(h('div', { class: 'setting-actions mt12' },
+      btn(t('settings.cursorImport'), 'sm', importCursor, 'upload'),
+      btn(t('settings.cursorOpenFolder'), 'sm', async () => { await call('media.openFolder', { kind: 'cursors' }); }, 'folder')));
+    card.appendChild(h('div', { class: 'note mt12', text: t('settings.cursorImportHint') }));
+    return card;
   }
   function themePreview() {
     const th = cur().theme || {};
@@ -320,6 +451,7 @@
       { value: 'dark', label: t('settings.modeDark') }, { value: 'light', label: t('settings.modeLight') }
     ], (v) => sv('theme.mode', v)));
     out.push(c1);
+    out.push(themeLibraryCard());
 
     // Accent + colors
     const c2 = PU.card({ title: t('settings.accent'), icon: 'sparkles', desc: t('settings.accentDesc') });
@@ -362,6 +494,7 @@
     out.push(c3);
 
     out.push(wallpaperCard(st, s));
+    out.push(cursorCard(st, s));
     return out;
   }
 

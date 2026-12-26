@@ -8,6 +8,21 @@ const { deepMerge, clone } = require('./store');
 const { log } = require('./logger');
 const { saveLayout: saveToolbarLayout } = require('./toolbar-layout');
 const { saveLayout: saveNewtabLayout } = require('./newtab-layout');
+const themeCodec = require('./theme-codec');
+const crypto = require('crypto');
+
+function savedThemes(s) {
+  return themeCodec.sanitizeSavedThemes(s.get('personalization.customThemes', []));
+}
+function saveThemes(s, list) {
+  s.set('personalization.customThemes', themeCodec.sanitizeSavedThemes(list), { immediate: true });
+}
+function newThemeEntry(name, theme, wallpaper) {
+  return {
+    id: `th-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+    name, theme, wallpaper: wallpaper || null, createdAt: Date.now()
+  };
+}
 
 function mergedDict(lang) {
   const code = availableLocales().includes(lang) ? lang : 'ru';
@@ -183,6 +198,89 @@ async function handleInternal(appCtx, ctrl, tab, method, payload) {
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);
       return { ok: true };
+    }
+
+    // ── Theme library (Settings → Appearance → My themes) ───────
+    case 'theme.save': {
+      const name = themeCodec.cleanName(payload.name);
+      if (!name) return { ok: false, error: 'invalid_name' };
+      const list = savedThemes(s);
+      const bundle = themeCodec.buildThemeBundle(s.get(), name);
+      const idx = list.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+      let item;
+      if (idx >= 0) {
+        item = { ...list[idx], name, theme: bundle.theme, wallpaper: bundle.wallpaper, createdAt: bundle.savedAt };
+        list[idx] = item;
+      } else {
+        if (list.length >= themeCodec.MAX_THEMES) return { ok: false, error: 'limit_reached' };
+        item = { id: `th-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`, name, theme: bundle.theme, wallpaper: bundle.wallpaper, createdAt: bundle.savedAt };
+        list.unshift(item);
+      }
+      saveThemes(s, list);
+      appCtx.windows.broadcastState();
+      return { ok: true, item, themes: savedThemes(s) };
+    }
+    case 'theme.apply': {
+      const item = savedThemes(s).find((x) => x.id === String(payload.id || ''));
+      if (!item) return { ok: false, error: 'not_found' };
+      const applied = themeCodec.applyPatch(s, themeCodec.bundlePatch(item));
+      appCtx.windows.broadcastState();
+      return { ok: true, id: item.id, applied };
+    }
+    case 'theme.remove': {
+      const id = String(payload.id || '');
+      const list = savedThemes(s);
+      const next = list.filter((x) => x.id !== id);
+      if (next.length === list.length) return { ok: false, error: 'not_found' };
+      saveThemes(s, next);
+      appCtx.windows.broadcastState();
+      return { ok: true, themes: next };
+    }
+    case 'theme.export': {
+      const item = savedThemes(s).find((x) => x.id === String(payload.id || ''));
+      if (!item) return { ok: false, error: 'not_found' };
+      const bundle = {
+        format: themeCodec.FORMAT, version: themeCodec.VERSION, name: item.name,
+        savedAt: Date.now(), theme: item.theme, wallpaper: item.wallpaper || null
+      };
+      const opts = {
+        title: ctx.t('settings.themeLib.export'),
+        defaultPath: path.join(appCtx.userDataDir, themeCodec.slugify(item.name)),
+        filters: [{ name: ctx.t('settings.themeLib.fileType'), extensions: ['json'] }]
+      };
+      let res;
+      try { res = await dialog.showSaveDialog(ctrl.win, opts); } catch (_) { res = await dialog.showSaveDialog(opts); }
+      if (!res || res.canceled || !res.filePath) return { ok: true, canceled: true };
+      try { fs.writeFileSync(res.filePath, JSON.stringify(bundle, null, 2), 'utf8'); }
+      catch (err) { return { ok: false, error: String((err && err.message) || err) }; }
+      return { ok: true, path: res.filePath };
+    }
+    case 'theme.import': {
+      const opts = {
+        title: ctx.t('settings.themeLib.import'),
+        properties: ['openFile'],
+        filters: [{ name: ctx.t('settings.themeLib.fileType'), extensions: ['json'] }]
+      };
+      let res;
+      try { res = await dialog.showOpenDialog(ctrl.win, opts); } catch (_) { res = await dialog.showOpenDialog(opts); }
+      if (!res || res.canceled || !res.filePaths || !res.filePaths.length) return { ok: true, canceled: true };
+      let raw;
+      try {
+        const st = fs.statSync(res.filePaths[0]);
+        if (!st.isFile()) return { ok: false, error: 'read_failed' };
+        if (st.size > themeCodec.MAX_IMPORT_BYTES) return { ok: false, error: 'too_large' };
+        raw = fs.readFileSync(res.filePaths[0], 'utf8');
+      } catch (_) { return { ok: false, error: 'read_failed' }; }
+      const parsed = themeCodec.parseThemeBundle(raw);
+      if (!parsed.ok) return { ok: false, error: parsed.error };
+      const list = savedThemes(s);
+      if (list.length >= themeCodec.MAX_THEMES) return { ok: false, error: 'limit_reached' };
+      const name = themeCodec.uniqueThemeName(list, parsed.bundle.name || ctx.t('settings.themeLib.defaultName'));
+      const item = newThemeEntry(name, parsed.bundle.theme, parsed.bundle.wallpaper);
+      saveThemes(s, [item, ...list]);
+      themeCodec.applyPatch(s, themeCodec.bundlePatch(item));
+      appCtx.windows.broadcastState();
+      return { ok: true, item, applied: themeCodec.bundlePatch(item), themes: savedThemes(s) };
     }
 
     // ── Shell paths ─────────────────────────────────────────────

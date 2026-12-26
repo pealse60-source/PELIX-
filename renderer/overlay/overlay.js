@@ -33,7 +33,7 @@
   }
 
   // ── Theme ─────────────────────────────────────────────────────
-  function applyTheme(settings) {
+  function applyTheme(settings, cursors) {
     const th = (settings && settings.theme) || {};
     const r = document.documentElement.style;
     const set = (k, v) => { if (v !== undefined && v !== null && v !== '') r.setProperty(k, v); };
@@ -42,6 +42,7 @@
     if (th.radius !== undefined) set('--radius', `${Math.max(0, Number(th.radius) || 0)}px`);
     r.setProperty('--border', `color-mix(in srgb, ${th.text || '#f3eef0'} 10%, transparent)`);
     document.documentElement.classList.toggle('anim-off', th.animations === 'off' || th.animations === 'reduced' || !!(settings && settings.modules && settings.modules.animations === false));
+    if (window.PGCursors) window.PGCursors.apply(settings, cursors);
   }
 
   // ── Fit / resize reporting ────────────────────────────────────
@@ -70,7 +71,7 @@
   // ── Render dispatcher ─────────────────────────────────────────
   function render() {
     const o = S.ov; if (!o) return;
-    if (S.state) applyTheme(S.state.settings);
+    if (S.state) applyTheme(S.state.settings, S.state.media && S.state.media.cursors);
     const prevScroll = {};
     $$('[data-scroll]').forEach((el) => { prevScroll[el.getAttribute('data-scroll')] = el.scrollTop; });
     root.className = 'ov-root' + (o.modal ? ' modal' : '') + (o.kind === 'hud' ? ' hud' : '') + (o.kind === 'splitter' ? ' splitter' : '');
@@ -88,6 +89,7 @@
       case 'translate': node = buildTranslate(o); break;
       case 'hud': node = buildHud(o); break;
       case 'splitter': node = buildSplitter(o); break;
+      case 'setup': node = buildSetup(o); break;
       default: node = h('div', { class: 'ov-panel', style: { width: '320px', padding: '16px' }, text: String(o.kind || '') });
     }
     if (node) root.appendChild(node);
@@ -231,6 +233,121 @@
       return;
     }
     send({ cmd: 'menu:select', itemId: r.item.id });
+  }
+
+  // ── Easy Setup: compact Opera GX-style quick customization panel ──
+  const ST_WP_KEY = { 'crimson-abyss': 'crimsonAbyss', 'carbon-pulse': 'carbonPulse', 'ember-horizon': 'emberHorizon', 'graphite-grid': 'graphiteGrid' };
+  function setupState() {
+    const st = S.state || {};
+    const s = st.settings || {};
+    return { settings: s, theme: s.theme || {}, layout: s.layout || {}, startPage: s.startPage || {} };
+  }
+  function buildSetup() {
+    const PS = window.PGPresets || { PRESETS: [], ACCENTS: [], BUILTIN_WALLPAPERS: [], LIVE_WALLPAPERS: [], matchPreset: () => false };
+    const st = setupState();
+    const th = st.theme, lay = st.layout, wp = st.startPage.wallpaper || {};
+    const wpType = wp.type || 'builtin', wpVal = wp.value || '';
+    const panel = h('div', { class: 'ov-panel ov-setup' });
+
+    panel.appendChild(h('div', { class: 'st-head' },
+      h('span', { class: 'st-head-ic', html: icon('palette', 15) }),
+      h('span', { class: 'st-title', text: t('setup.title') }),
+      h('span', { class: 'st-badge', text: 'GX' }),
+      h('span', { class: 'spacer' }),
+      h('button', { type: 'button', class: 'ov-ibtn', 'data-ov': 'close', 'aria-label': t('setup.close'), title: t('setup.close'), html: icon('x', 14) })
+    ));
+
+    const body = h('div', { class: 'st-body' });
+    const section = (title, ...kids) => h('section', { class: 'st-sec' }, h('div', { class: 'st-h', text: title }), ...kids);
+
+    // 1. One-click styles (palette + shape + wallpaper bundled by the preset).
+    const presets = h('div', { class: 'st-presets' });
+    for (const p of PS.PRESETS) {
+      const active = PS.matchPreset(th, p);
+      const bars = h('div', { class: 'st-bars' }, [p.colors.bg, p.colors.surface, p.colors.surface2, p.colors.accent, p.colors.accent2].map((c) => h('span', { style: { background: c } })));
+      presets.appendChild(h('button', {
+        type: 'button', class: `st-preset${active ? ' active' : ''}`, 'data-ov': 'st-set', 'data-st-preset': p.id,
+        'data-patch': JSON.stringify(PS.presetPatch(p)), 'aria-pressed': active ? 'true' : 'false', title: t(`settings.preset.${p.id}`)
+      }, bars, h('span', { class: 'st-preset-nm', text: t(`settings.preset.${p.id}`) })));
+    }
+    body.appendChild(section(t('setup.style'), presets));
+
+    // 2. Accent swatches.
+    const sw = h('div', { class: 'st-swatches' });
+    for (const a of PS.ACCENTS) {
+      const active = String(th.accent || '').toLowerCase() === a.c;
+      sw.appendChild(h('button', {
+        type: 'button', class: `st-swatch${active ? ' active' : ''}`, 'data-ov': 'st-set', 'data-st-accent': a.id,
+        'data-patch': JSON.stringify(PS.accentPatch(a)), title: t(`settings.accentColor.${a.id}`), 'aria-label': t(`settings.accentColor.${a.id}`),
+        style: { background: `linear-gradient(135deg, ${a.c}, ${a.c2})` }
+      }));
+    }
+    body.appendChild(section(t('setup.accent'), sw));
+
+    // 3. Density + tab shape as compact segmented controls.
+    const seg = (name, opts, cur) => h('div', { class: 'st-seg', role: 'group' }, opts.map((op) => {
+      const active = String(op.value) === String(cur);
+      return h('button', {
+        type: 'button', class: `st-segbtn${active ? ' active' : ''}`, 'data-ov': 'st-set', 'data-st-seg': name, 'data-val': String(op.value),
+        'data-patch': JSON.stringify({ [op.path]: op.value }), 'aria-pressed': active ? 'true' : 'false', text: op.label
+      });
+    }));
+    body.appendChild(h('div', { class: 'st-cols' },
+      section(t('settings.density'), seg('density', [
+        { value: 'comfortable', label: t('settings.densityComfortable'), path: 'theme.density' },
+        { value: 'compact', label: t('settings.densityCompact'), path: 'theme.density' }
+      ], th.density || 'comfortable')),
+      section(t('settings.tabStyle'), seg('tabStyle', [
+        { value: 'rounded', label: t('setup.tabRounded'), path: 'theme.tabStyle' },
+        { value: 'square', label: t('setup.tabSquare'), path: 'theme.tabStyle' },
+        { value: 'pill', label: t('setup.tabPill'), path: 'theme.tabStyle' }
+      ], th.tabStyle || 'rounded'))
+    ));
+
+    // 4. Panel & effect toggles.
+    const chip = (label, ic, active, patch, attr) => h('button', {
+      type: 'button', class: `st-chip${active ? ' active' : ''}`, 'data-ov': 'st-set', 'data-patch': JSON.stringify(patch),
+      'aria-pressed': active ? 'true' : 'false', ...(attr || {})
+    }, h('span', { class: 'st-chip-ic', html: icon(ic, 14) }), h('span', { text: label }));
+    const glowOn = Number(th.glowStrength === undefined ? 0.55 : th.glowStrength) > 0.05;
+    const sbOn = !!(lay.sidebar && lay.sidebar.visible);
+    const vtOn = lay.tabPosition === 'left';
+    const chips = h('div', { class: 'st-chips' },
+      chip(t('setup.tgBookmarks'), 'bookmark', !!lay.bookmarksBar, { 'layout.bookmarksBar': !lay.bookmarksBar }, { 'data-st-tg': 'bookmarks' }),
+      chip(t('setup.tgMusic'), 'music', !!lay.musicBar, { 'layout.musicBar': !lay.musicBar }, { 'data-st-tg': 'music' }),
+      chip(t('setup.tgSidebar'), 'sidebar', sbOn, { 'layout.sidebar.visible': !sbOn }, { 'data-st-tg': 'sidebar' }),
+      chip(t('setup.tgVerticalTabs'), 'layout', vtOn, { 'layout.tabPosition': vtOn ? 'top' : 'left' }, { 'data-st-tg': 'vertical' }),
+      chip(t('setup.tgGlow'), 'sparkles', glowOn, { 'theme.glowStrength': glowOn ? 0 : 0.55 }, { 'data-st-tg': 'glow' }),
+      chip(t('setup.tgBlur'), 'layers', th.blur !== false, { 'theme.blur': th.blur === false }, { 'data-st-tg': 'blur' })
+    );
+    body.appendChild(section(t('setup.panels'), chips));
+
+    // 5. Wallpapers: none, four built-in stills and four live scenes (static thumbnails; no canvases here).
+    const walls = h('div', { class: 'st-walls' });
+    const wallBtn = (type, value, label, active, cls, style, ic) => h('button', {
+      type: 'button', class: `st-wall${active ? ' active' : ''}${cls ? ' ' + cls : ''}`, 'data-ov': 'st-set', 'data-st-wall': type === 'none' ? 'none' : value,
+      'data-patch': JSON.stringify(type === 'none' ? { 'startPage.wallpaper.type': 'none' } : { 'startPage.wallpaper.type': type, 'startPage.wallpaper.value': value }),
+      title: label, 'aria-label': label, 'aria-pressed': active ? 'true' : 'false'
+    }, h('span', { class: 'st-wall-th', style: style || {} }, ic ? h('span', { class: 'st-wall-ic', html: icon(ic, 16) }) : null),
+    h('span', { class: 'st-wall-nm', text: label }));
+    walls.appendChild(wallBtn('none', '', t('setup.wallNone'), wpType === 'none', 'none', null, 'image'));
+    for (const id of PS.BUILTIN_WALLPAPERS) {
+      walls.appendChild(wallBtn('builtin', id, t(`settings.wp.${ST_WP_KEY[id] || id}`), wpType === 'builtin' && wpVal === id, 'builtin', { backgroundImage: `url("pelix://assets/wallpapers/thumbs/${id}.png")` }));
+    }
+    for (const id of PS.LIVE_WALLPAPERS) {
+      walls.appendChild(wallBtn('live', id, t(`settings.wpLive.${id}`), wpType === 'live' && wpVal === id, `live live-${id}`));
+    }
+    body.appendChild(section(t('setup.wallpaper'), walls));
+    panel.appendChild(body);
+
+    panel.appendChild(h('div', { class: 'st-foot' },
+      h('button', { type: 'button', class: 'st-link', 'data-ov': 'st-settings' },
+        h('span', { class: 'st-link-ic', html: icon('settings', 13) }), h('span', { text: t('setup.allSettings') })),
+      h('span', { class: 'spacer' }),
+      h('button', { type: 'button', class: 'ov-btn ghost sm', 'data-ov': 'st-set', 'data-st-reset': '1', 'data-patch': JSON.stringify(PS.presetPatch(PS.PRESETS[0])) },
+        h('span', { class: 'html', html: icon('restore', 13) }), h('span', { text: t('setup.reset') }))
+    ));
+    return panel;
   }
 
   // ── Confirm dialog ────────────────────────────────────────────
@@ -744,7 +861,7 @@
   function onData(msg) {
     if (!msg || msg.type !== 'overlay:data') return;
     if (!S.ov || msg.id !== S.ov.id) return;
-    if (msg.kind !== 'downloads' && msg.kind !== 'extensions') return;
+    if (msg.kind !== 'downloads' && msg.kind !== 'extensions' && msg.kind !== 'setup') return;
     S.ov.data = msg.data || {};
     render();
   }
@@ -773,7 +890,7 @@
   function onState(st) {
     if (!st) return;
     S.state = st;
-    applyTheme(st.settings);
+    applyTheme(st.settings, st.media && st.media.cursors);
     const lang = st.settings && st.settings.language;
     if (lang && lang !== S.lang) loadDict(lang);
     const open = st.overlayOpen;
@@ -826,6 +943,13 @@
         if (action === 'save') submitPassword();
         else send({ cmd: 'pw:respond', action: action === 'never' ? 'never' : 'dismiss' });
         break;
+      case 'st-set': {
+        let patch = null;
+        try { patch = JSON.parse(el.getAttribute('data-patch') || 'null'); } catch (_) { patch = null; }
+        if (patch && typeof patch === 'object') send({ cmd: 'setup:apply', patch });
+        break;
+      }
+      case 'st-settings': send({ cmd: 'setup:openSettings' }); break;
       case 'dl': send({ cmd: 'download:cmd', action, id }); break;
       case 'ext': send({ cmd: 'ext:cmd', action, id }); break;
       case 'tr': send({ cmd: 'translate:cmd', action }); break;
@@ -923,7 +1047,7 @@
         else if (key === 'Enter' && inField) { e.preventDefault(); submitPassword(); }
         break;
       }
-      case 'translate': case 'downloads': case 'extensions': {
+      case 'translate': case 'downloads': case 'extensions': case 'setup': {
         if (key === 'Escape') { e.preventDefault(); send({ cmd: 'close' }); }
         break;
       }
@@ -949,7 +1073,7 @@
     api.onEvent(onEvent);
     const [d, st] = await Promise.all([call('i18n.dict', {}), call('state.get', {})]);
     if (d && d.dict) { PG.setDict(d.dict, d.lang || 'ru'); S.lang = d.lang || 'ru'; }
-    if (st && st.state) { S.state = st.state; applyTheme(st.state.settings); }
+    if (st && st.state) { S.state = st.state; applyTheme(st.state.settings, st.state.media && st.state.media.cursors); }
     // Catch up if an overlay was opened before this view finished loading.
     const cur = await call('overlay.get', {});
     if (cur && cur.ok && cur.overlay) onShow(cur.overlay);
