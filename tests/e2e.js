@@ -1,0 +1,868 @@
+'use strict';
+/*
+ * PELIX E2E smoke test in real Electron.
+ * Launches the app with an isolated userData dir in E2E mode, attaches over the Chrome DevTools Protocol
+ * (--remote-debugging-port) and verifies the new tab page, its widgets/interactions and every internal page.
+ * Usage: node tests/e2e.js
+ */
+const { spawn } = require('child_process');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const RESULTS = path.join(ROOT, 'test-results');
+const USERDATA = path.join(RESULTS, 'e2e-userdata');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const port = srv.address().port; srv.close(() => resolve(port)); });
+  });
+}
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let data = '';
+      res.on('data', (c) => data += c);
+      res.on('end', () => { try { resolve(JSON.parse(data)); } catch (err) { reject(err); } });
+    }).on('error', reject);
+  });
+}
+// PELIX_EXE lets the same suite run against a packaged build: PELIX_EXE=dist\PELIX-win32-x64\PELIX.exe node tests/e2e.js
+const PACKAGED = process.env.PELIX_EXE ? path.resolve(ROOT, process.env.PELIX_EXE) : '';
+function electronBinary() {
+  if (PACKAGED) return PACKAGED;
+  try { return require('electron'); } catch (_) {}
+  return path.join(ROOT, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+}
+function killTree(pid) {
+  return new Promise((resolve) => {
+    if (process.platform === 'win32') {
+      const k = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      k.on('exit', () => resolve()); k.on('error', () => resolve());
+    } else { try { process.kill(pid, 'SIGKILL'); } catch (_) {} resolve(); }
+  });
+}
+
+async function main() {
+  fs.mkdirSync(RESULTS, { recursive: true });
+  try { fs.rmSync(USERDATA, { recursive: true, force: true }); } catch (_) {}
+  const port = await freePort();
+  const args = [`--pelix-userdata=${USERDATA}`, '--e2e', '--url=pelix://newtab/', `--remote-debugging-port=${port}`];
+  // A packaged executable does not take the project directory argument.
+  if (!PACKAGED) args.unshift('.');
+  const child = spawn(electronBinary(), args, { cwd: PACKAGED ? path.dirname(PACKAGED) : ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr += String(d); });
+  let ws = null;
+  const results = [];
+  let failed = 0;
+  const check = async (name, fn) => {
+    try { await fn(); results.push(`PASS  ${name}`); }
+    catch (err) { failed++; results.push(`FAIL  ${name}: ${err && err.message ? err.message : err}`); }
+  };
+
+  try {
+    let targets = null;
+    for (let i = 0; i < 80; i++) {
+      try {
+        targets = await getJson(`http://127.0.0.1:${port}/json/list`);
+        if (targets.some((t) => /pelix:\/\/newtab/.test(t.url))) break;
+      } catch (_) {}
+      await sleep(250);
+    }
+    const target = (targets || []).find((t) => /pelix:\/\/newtab/.test(t.url));
+    if (!target) throw new Error('newtab target did not appear. stderr: ' + stderr.slice(0, 500));
+
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    let seq = 0; const pending = new Map(); let logs = [];
+    ws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.id && pending.has(msg.id)) {
+        const p = pending.get(msg.id); pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(JSON.stringify(msg.error))); else p.resolve(msg.result);
+        return;
+      }
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        logs.push('[exception] ' + ((d.exception && d.exception.description) || d.text));
+      } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+        logs.push(`[log.error] ${msg.params.entry.text} ${msg.params.entry.url || ''}`);
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        logs.push('[console.error] ' + msg.params.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' '));
+      }
+    };
+    const send = (method, params) => new Promise((resolve, reject) => {
+      const id = ++seq;
+      // Never let a frozen/hidden renderer hang the whole suite: fail the current step instead.
+      const timer = setTimeout(() => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        reject(new Error(`CDP ${method} timed out after 30s`));
+      }, 30000);
+      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      pending.set(id, { resolve: done(resolve), reject: done(reject) });
+      ws.send(JSON.stringify({ id, method, params: params || {} }));
+    });
+    const evaluate = async (expression) => {
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error('evaluate failed: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
+      return r.result ? r.result.value : undefined;
+    };
+    const waitFor = async (expression, timeout = 8000) => {
+      const started = Date.now();
+      while (Date.now() - started < timeout) {
+        if (await evaluate(expression)) return true;
+        await sleep(200);
+      }
+      return false;
+    };
+    const screenshot = async (name) => {
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(RESULTS, name), Buffer.from(shot.data, 'base64'));
+    };
+    const navigate = async (url, readyExpr, timeout = 10000) => {
+      // Game Mode / occlusion can leave the window hidden; a hidden renderer freezes timers and async page evals.
+      try { await send('Page.bringToFront'); } catch (_) {}
+      await send('Page.navigate', { url });
+      const ok = await waitFor(readyExpr, timeout);
+      await sleep(700);
+      return ok;
+    };
+
+    await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await sleep(400);
+
+    // ── New tab page ─────────────────────────────────────────────
+    await check('newtab loads scripts and renders tiles', async () => {
+      assert.ok(await waitFor(`document.querySelectorAll('.nt-tile').length === 12`, 12000), '12 tiles (11 sites + add) did not render');
+    });
+    await check('newtab stylesheet is applied (6-column grid, styled nav)', async () => {
+      const info = await evaluate(`(() => { const g = document.getElementById('ntTiles'); const nav = document.querySelector('.nt-nav-item'); return { cols: getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length, navH: Math.round(nav.getBoundingClientRect().height), width: g.getBoundingClientRect().width, tilesW: document.querySelector('.nt-tile').getBoundingClientRect().width, doc: document.title }; })()`);
+      assert.equal(info.cols, 6, 'grid columns');
+      assert.ok(info.navH >= 40, 'nav rail items should be styled (height ' + info.navH + ')');
+      assert.ok(info.tilesW < info.width / 3, 'tiles should sit in a grid, not a stack');
+      assert.match(info.doc, /PELIX/);
+    });
+    await check('newtab shows no raw "[object" strings', async () => {
+      const text = await evaluate(`document.body.innerText`);
+      assert.equal(/\[object /.test(text), false, 'found: ' + (text.match(/\[object [^\]]+\]/) || [''])[0]);
+      assert.equal(/\[object /.test(await evaluate(`document.getElementById('nt').innerHTML`)), false);
+    });
+    await check('newtab widgets show live data', async () => {
+      const live = await waitFor(`/\\d+%/.test([...document.querySelectorAll('#ntWMon .nt-met-val')].map((e) => e.textContent).join(' '))`, 12000);
+      const info = await evaluate(`(() => {
+        const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
+        const disc = document.querySelector('.nt-ecl-disc'); const word = document.querySelector('.nt-wordmark .pelix-word'); const eye = document.querySelector('.nt-eclipse');
+        const letters = [...document.querySelectorAll('.nt-wordmark .pw-l')].map((g) => {
+          const p = g.querySelector('.pw-base'); const m = /url\\("?#([^")]+)"?\\)/.exec(p.getAttribute('stroke') || '');
+          const grad = m ? document.getElementById(m[1]) : null;
+          return { len: Math.round(p.getTotalLength()), sw: parseFloat(getComputedStyle(p).strokeWidth) || 0, units: grad ? grad.getAttribute('gradientUnits') : '', tag: grad ? grad.tagName.toLowerCase() : '' };
+        });
+        return { nav: document.querySelectorAll('.nt-nav-item').length, banner: (document.querySelector('.nt-banner-title') || {}).textContent,
+          slogan: !!document.querySelector('.nt-banner-slogan'), mon: document.getElementById('ntWMon').innerText, game: document.getElementById('ntWGame').innerText, music: document.getElementById('ntWMusic').innerText,
+          svc: document.querySelectorAll('.nt-mu-svc').length, imgs: [...document.querySelectorAll('.nt-brand img')].map((i) => i.complete && i.naturalWidth > 0), wmSvg: !!document.querySelector('#ntWordmark svg'),
+          bg: getComputedStyle(document.getElementById('ntBg')).backgroundImage, disc: r(disc), word: r(word), eye: r(eye), letters };
+      })()`);
+      assert.equal(info.nav, 8, 'navigation rail items');
+      assert.equal(info.banner, 'PELIX');
+      // Slogans were removed; the hero is the small eclipse disc above the PELIX wordmark (not a giant pupil over it).
+      assert.equal(info.slogan, false, 'hero slogan must be gone');
+      assert.ok(info.disc && info.word && info.eye, 'eclipse disc and wordmark must exist');
+      assert.equal(info.letters.length, 5, 'five wordmark letters (P E L I X)');
+      // The I is a pure vertical stroke (zero geometry width), so check its paint server instead: every letter
+      // must be stroked with a resolvable userSpaceOnUse gradient, otherwise objectBoundingBox collapses the I.
+      assert.ok(info.letters.every((l) => l.len > 40 && l.sw > 0 && l.tag === 'lineargradient' && l.units === 'userSpaceOnUse'), 'every letter including I must be painted: ' + JSON.stringify(info.letters));
+      assert.ok(info.disc.w <= info.eye.w * 0.3, `pupil disc must stay small relative to the eye (disc ${info.disc.w}, eye ${info.eye.w})`);
+      assert.ok(info.disc.bottom <= info.word.top + 1, `pupil disc must not cover the wordmark (disc bottom ${info.disc.bottom}, word top ${info.word.top})`);
+      assert.ok(live, 'live monitor samples did not arrive');
+      assert.match(info.mon, /%/, 'monitor widget should show a percentage');
+      assert.match(info.mon, /NVIDIA|Видеокарта|GPU/);
+      assert.match(info.game, /Игровой режим/);
+      assert.match(info.music, /Музыка/);
+      assert.equal(info.svc, 4, 'four music service buttons in the empty state');
+      assert.ok(info.imgs.length >= 1 && info.imgs.every(Boolean), 'brand images must load');
+      assert.equal(info.wmSvg, true, 'vector PELIX wordmark must render');
+      assert.match(info.bg, /crimson-abyss\.png/);
+    });
+    await check('newtab interactions: more menu, engine picker, tile dialog', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s);
+        const qa = (s) => [...document.querySelectorAll(s)];
+        const out = {};
+        q('#ntNavMore').click(); await sleep(120);
+        out.moreOpen = !q('#ntMoreMenu').hidden; out.moreItems = qa('#ntMoreMenu .nt-menu-item').length;
+        const mr = q('#ntMoreMenu').getBoundingClientRect(); out.menuInView = mr.right <= innerWidth && mr.bottom <= innerHeight && mr.height > 40;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(100);
+        out.moreClosed = q('#ntMoreMenu').hidden;
+        q('#ntEngSel').click(); await sleep(100);
+        out.engOpen = !q('#ntEngMenu').hidden; out.engOptions = qa('#ntEngMenu .nt-engopt').map((e) => e.textContent.trim());
+        qa('#ntEngMenu .nt-engopt')[1].click(); await sleep(100);
+        out.engPicked = q('#ntEngSel').textContent.trim();
+        q('#ntEngSel').click(); await sleep(80); qa('#ntEngMenu .nt-engopt')[0].click(); await sleep(80);
+        q('.nt-tile-add').click(); await sleep(150);
+        out.tileDialog = !!q('.modal.prompt-form'); out.tileFields = qa('.modal.prompt-form .field').length;
+        qa('.modal.prompt-form .actions .btn')[0].click(); await sleep(120);
+        out.tileDialogClosed = !q('.modal.prompt-form');
+        return out;
+      })()`);
+      assert.equal(r.moreOpen, true); assert.equal(r.moreItems, 5); assert.equal(r.menuInView, true); assert.equal(r.moreClosed, true);
+      assert.equal(r.engOpen, true); assert.ok(r.engOptions.length >= 4); assert.notEqual(r.engPicked, 'Google');
+      assert.equal(r.tileDialog, true); assert.equal(r.tileFields, 2); assert.equal(r.tileDialogClosed, true);
+    });
+    await check('newtab game widget toggles manual mode and profile', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s);
+        const gameBtn = () => q('#ntWGame .nt-switch');
+        const out = { before: gameBtn().getAttribute('aria-checked') };
+        gameBtn().click(); await sleep(700);
+        out.on = gameBtn().getAttribute('aria-checked'); out.statusOn = q('#ntWGame .nt-w-pill').textContent.trim();
+        const sel = q('#ntWGame select'); out.options = [...sel.options].map((o) => o.textContent); sel.value = 'normal'; sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(600);
+        out.profile = q('#ntWGame select').value;
+        const sel2 = q('#ntWGame select'); sel2.value = 'max'; sel2.dispatchEvent(new Event('change', { bubbles: true })); await sleep(600);
+        gameBtn().click(); await sleep(700);
+        out.off = gameBtn().getAttribute('aria-checked'); out.statusOff = q('#ntWGame .nt-w-pill').textContent.trim();
+        return out;
+      })()`);
+      assert.equal(r.before, 'false', 'manual game mode starts off');
+      assert.equal(r.on, 'true', 'switch turns manual game mode on');
+      assert.equal(r.statusOn, 'Активен');
+      assert.ok(r.options.every((x) => !/object/i.test(x)) && r.options.length === 4, 'profile labels: ' + r.options.join(', '));
+      assert.equal(r.profile, 'normal');
+      assert.equal(r.off, 'false', 'second click turns manual game mode off'); assert.equal(r.statusOff, 'Не активен');
+    });
+    await check('interface sounds are wired to settings (play, mute, module gate)', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const call = (m, p) => window.pelix.call(m, p);
+        const snd = window.PGSounds; const out = {};
+        out.has = !!snd; if (!snd) return out;
+        out.events = Object.keys(snd.EVENTS).length;
+        out.base = snd.BASE;
+        out.playOn = snd.play('click');
+        out.snapOn = snd.snapshot();
+        const bad = await call('settings.set', { path: 'sounds.enabled', value: false }); await sleep(400);
+        out.saved = !!(bad && bad.ok);
+        out.snapMuted = snd.snapshot(); out.playMuted = snd.play('click'); out.previewWhileMuted = typeof snd.preview('click');
+        await call('settings.set', { path: 'sounds.enabled', value: true }); await sleep(400);
+        await call('settings.set', { path: 'sounds.groups.tabs', value: false }); await sleep(400);
+        out.playTabOff = snd.play('tab'); out.playClickOn = snd.play('click');
+        await call('settings.set', { path: 'sounds.groups.tabs', value: true }); await sleep(400);
+        await call('settings.set', { path: 'modules.sounds', value: false }); await sleep(400);
+        out.playModuleOff = snd.play('click'); out.snapModuleOff = snd.snapshot();
+        await call('settings.set', { path: 'modules.sounds', value: true }); await sleep(400);
+        out.playBack = snd.play('click');
+        return out;
+      })()`);
+      assert.equal(r.has, true, 'PGSounds must be loaded on the new tab');
+      assert.equal(r.events, 9, 'nine interface sound events');
+      assert.equal(r.base, 'pelix://assets/sounds/');
+      assert.equal(r.playOn, true);
+      assert.equal(r.snapOn.enabled, true);
+      assert.equal(r.snapOn.moduleOn, true);
+      assert.equal(r.playMuted, false, 'master switch mutes playback');
+      assert.equal(r.snapMuted.enabled, false);
+      assert.equal(r.playTabOff, false, 'per-group switch mutes the tabs group');
+      assert.equal(r.playClickOn, true, 'other groups keep playing');
+      assert.equal(r.playModuleOff, false, 'sounds module off mutes playback');
+      assert.equal(r.snapModuleOff.moduleOn, false);
+      assert.equal(r.playBack, true);
+    });
+    await check('live wallpaper renders, animates and pauses in Game Mode', async () => {
+      await send('Page.bringToFront'); // Game Mode may have minimized the window during the previous check
+      await sleep(300);
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const call = (m, p) => window.pelix.call(m, p);
+        const out = { vis: document.visibilityState };
+        await call('settings.set', { path: 'startPage.wallpaper.type', value: 'live' });
+        await call('settings.set', { path: 'startPage.wallpaper.value', value: 'grid' });
+        await call('settings.set', { path: 'startPage.wallpaper.fps', value: 60 });
+        await sleep(1200);
+        const cv = document.querySelector('#ntBg canvas.nt-live');
+        out.hasCanvas = !!cv; out.bgOn = document.getElementById('ntBg').classList.contains('on');
+        if (!cv) return out;
+        const g = cv.getContext('2d');
+        const w = cv.width, h = cv.height;
+        const sample = () => { const d = g.getImageData(Math.floor(w * 0.25), Math.floor(h * 0.6), Math.min(80, w), Math.min(80, h)).data; return Array.from(d); };
+        const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n; };
+        out.w = w; out.h = h;
+        const a = sample(); await sleep(420); const b = sample();
+        out.animating = diff(a, b);
+        out.bgImage = getComputedStyle(document.getElementById('ntBg')).backgroundImage;
+        const on = await call('game.setManual', { active: true }); await sleep(900);
+        out.gameOn = !!(on && on.ok);
+        const c = sample(); await sleep(420); const d = sample();
+        out.pausedInGame = diff(c, d);
+        await call('game.setManual', { active: false }); await sleep(700);
+        const e = sample(); await sleep(420); const f = sample();
+        out.resumed = diff(e, f);
+        // Hidden tab (module off) removes the canvas entirely.
+        await call('settings.set', { path: 'modules.wallpaper', value: false }); await sleep(500);
+        out.canvasWhenModuleOff = !!document.querySelector('#ntBg canvas.nt-live');
+        await call('settings.set', { path: 'modules.wallpaper', value: true });
+        await call('settings.set', { path: 'startPage.wallpaper.fps', value: 30 });
+        await call('settings.set', { path: 'startPage.wallpaper.type', value: 'builtin' });
+        await call('settings.set', { path: 'startPage.wallpaper.value', value: 'crimson-abyss' });
+        await sleep(700);
+        out.restoredCanvas = !!document.querySelector('#ntBg canvas.nt-live');
+        out.restoredBg = getComputedStyle(document.getElementById('ntBg')).backgroundImage;
+        return out;
+      })()`);
+      assert.equal(r.vis, 'visible', 'new tab must be visible while checking animation');
+      assert.equal(r.hasCanvas, true, 'live wallpaper canvas must render');
+      assert.equal(r.bgOn, true);
+      assert.ok(r.w > 400 && r.h > 300, `canvas must size to the viewport (${r.w}x${r.h})`);
+      assert.ok(r.animating > 10, 'live wallpaper frames must advance (' + r.animating + ' sampled pixels changed)');
+      assert.equal(r.bgImage, 'none', 'no static image underneath the live canvas');
+      assert.ok(r.pausedInGame === 0, 'live wallpaper must pause in Game Mode (changed ' + r.pausedInGame + ')');
+      assert.ok(r.resumed > 10, 'live wallpaper must resume after Game Mode (' + r.resumed + ')');
+      assert.equal(r.canvasWhenModuleOff, false, 'wallpaper module off removes the live canvas');
+      assert.equal(r.restoredCanvas, false);
+      assert.match(r.restoredBg, /crimson-abyss\.png/);
+    });
+    await check('newtab loads without console errors or failed requests', async () => {
+      assert.deepEqual(logs, []);
+    });
+    await screenshot('newtab.png');
+
+    // ── Internal pages ───────────────────────────────────────────
+    const pages = [
+      ['settings', /Настройки/, 'Настройки — PELIX'],
+      ['history', /История/, 'История — PELIX'],
+      ['bookmarks', /Закладки/, 'Закладки — PELIX'],
+      ['downloads', /Загрузки/, 'Загрузки — PELIX'],
+      ['monitor', /Монитор системы/, 'Монитор системы — PELIX'],
+      ['passwords', /парол/, 'Пароли — PELIX'],
+      ['blocked', /заблокирован/, 'Опасный сайт заблокирован — PELIX'],
+      ['error', /Не удалось открыть/, 'Не удалось открыть страницу — PELIX']
+    ];
+    for (const [pg, textRe, title] of pages) {
+      await check(`internal page pelix://${pg}/ renders styled and error-free`, async () => {
+        logs = [];
+        await navigate(`pelix://${pg}/`, `location.href.startsWith('pelix://${pg}/') && document.body && document.body.innerText.length > 20`, 10000);
+        const info = await evaluate(`(() => ({ title: document.title, text: document.body.innerText.replace(/\\s+/g, ' ').trim(), bg: getComputedStyle(document.body).backgroundColor, sheets: document.styleSheets.length, nav: document.querySelectorAll('.side-nav a').length, html: document.getElementById('page') ? document.getElementById('page').innerHTML : document.body.innerHTML }))()`);
+        assert.equal(info.title, title);
+        assert.ok(textRe.test(info.text), `expected ${textRe} in page text: ${info.text.slice(0, 120)}`);
+        assert.equal(info.bg, 'rgb(7, 7, 10)', 'internal stylesheet must be applied');
+        assert.ok(info.sheets >= 2);
+        assert.equal(/\[object /.test(info.text) || /\[object /.test(info.html), false, 'raw [object ...] rendered');
+        assert.deepEqual(logs, []);
+        if (pg === 'settings') await screenshot('settings.png');
+      });
+    }
+    await check('settings: live wallpaper gallery animates and sound previews work', async () => {
+      logs = [];
+      await send('Page.bringToFront').catch(() => {});
+      await navigate('pelix://settings/#appearance', `location.hash.includes('appearance') && document.querySelectorAll('canvas.wp-live-cv').length === 4`, 10000);
+      const live = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const out = {}; const grid = document.querySelector('.wp-live-grid');
+        if (!grid) return out;
+        grid.scrollIntoView({ block: 'center' }); await sleep(700);
+        const cvs = [...document.querySelectorAll('canvas.wp-live-cv')];
+        out.n = cvs.length; out.scenes = cvs.map((c) => c.getAttribute('data-live-scene'));
+        out.badges = [...document.querySelectorAll('.wp-live-grid .wp-live-badge')].map((b) => b.textContent.trim());
+        out.sized = cvs.map((c) => c.width > 40 && c.height > 30);
+        const c = cvs[0]; const g = c.getContext('2d');
+        const w = c.width, h = c.height;
+        const pix = () => Array.from(g.getImageData(0, 0, w, h).data);
+        const sum = (d) => { let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return s; };
+        const d1 = pix(); out.nonBlank = sum(d1) > w * h * 12; await sleep(520); const d2 = pix();
+        let diff = 0; for (let i = 0; i < d1.length; i += 16) if (d1[i] !== d2[i]) diff++;
+        out.moving = diff;
+        out.fpsOptions = [...document.querySelectorAll('select')].some((s) => [...s.options].map((o) => o.value).join(',') === '30,60');
+        return out;
+      })()`);
+      assert.equal(live.n, 4, 'four live wallpaper previews');
+      assert.deepEqual(live.scenes, ['eclipse', 'mist', 'grid', 'ash']);
+      assert.ok(live.badges.length === 4 && live.badges.every((b) => /LIVE/i.test(b)), 'LIVE badges: ' + live.badges.join(','));
+      assert.ok(live.sized.every(Boolean), 'preview canvases must have a real size');
+      assert.equal(live.nonBlank, true, 'preview canvas must be painted');
+      assert.ok(live.moving > 5, 'gallery preview must animate (' + live.moving + ' sampled bytes changed)');
+      assert.equal(live.fpsOptions, true, 'FPS select with 30/60 options');
+      // Switch section inside the already loaded settings document (a second Page.navigate with a hash races the reload).
+      await evaluate(`location.hash = '#modules'`);
+      assert.ok(await waitFor(`location.hash.includes('modules') && document.querySelectorAll('.snd-prev').length === 9`, 10000), 'sounds card did not render in #modules');
+      await sleep(400);
+      const snd = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const out = {}; const btns = [...document.querySelectorAll('.snd-prev')];
+        out.n = btns.length; out.enabled = btns.every((b) => !b.disabled);
+        out.labels = btns.map((b) => b.textContent.trim()).slice(0, 3);
+        out.before = window.PGSounds.snapshot();
+        out.preview = window.PGSounds.preview('click');
+        if (btns[0]) btns[0].click(); await sleep(150);
+        const sw = [...document.querySelectorAll('.setting .switch input')];
+        out.switches = sw.length;
+        return out;
+      })()`);
+      assert.equal(snd.n, 9, 'nine preview buttons');
+      assert.equal(snd.enabled, true);
+      assert.equal(snd.preview, true, 'preview bypasses the master switch/group filters');
+      assert.ok(snd.switches >= 10, 'sound and module switches rendered (' + snd.switches + ')');
+      assert.deepEqual(logs, []);
+    });
+    await check('navigating back to newtab works', async () => {
+      logs = [];
+      await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-item').length === 8`));
+      await screenshot('newtab-after-pages.png');
+      assert.deepEqual(logs, []);
+    });
+
+    // ── New tab rail customization ────────────────────────────────
+    await check('newtab rail: layout IPC reorders, resizes, hides and resets buttons', async () => {
+      const saved = await evaluate(`window.pelix.call('newtab.layout', { main: ['history', 'bookmarks', 'monitor', 'newtab'], foot: ['settings', 'downloads', 'more'], sizes: { newtab: 60, settings: 10, more: 99, bogus: 50 }, size: 20 })`);
+      assert.equal(saved.ok, true);
+      assert.deepEqual(saved.layout.main, ['history', 'bookmarks', 'monitor', 'newtab']);
+      assert.deepEqual(saved.layout.foot, ['settings', 'downloads', 'more']);
+      assert.deepEqual(saved.layout.sizes, { newtab: 60, settings: 32, more: 64 });
+      assert.equal(saved.layout.size, 32);
+      assert.equal(saved.layout.version, 1);
+      assert.ok(await waitFor(`(() => { const a = [...document.querySelectorAll('.nt-nav-items [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); const f = [...document.querySelectorAll('.nt-nav-foot [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); return a.join() === 'history,bookmarks,monitor,newtab' && f.join() === 'settings,downloads,more'; })()`, 6000), 'new tab rail did not follow the saved layout');
+      const info = await evaluate(`(() => { const w = (id) => Math.round(document.querySelector('#ntNav [data-nt-id="' + id + '"]').getBoundingClientRect().width); const a = [...document.querySelectorAll('.nt-nav-items [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); return { history: w('history'), newtab: w('newtab'), downloads: w('downloads'), settings: w('settings'), more: w('more'), domMain: a }; })()`);
+      assert.equal(info.newtab, 60, 'per-button size applies to the rail button');
+      assert.equal(info.downloads, 32, 'global rail size applies to buttons without a custom size');
+      assert.equal(info.more, 64, 'per-button size is clamped to 64 px');
+      assert.equal(info.settings, 32, 'per-button size is clamped to 32 px');
+      const y = await evaluate(`(() => { const m = document.querySelector('#ntNav [data-nt-id="history"]').getBoundingClientRect(); const h = document.querySelector('#ntNav [data-nt-id="newtab"]').getBoundingClientRect(); return { mTop: Math.round(m.top), hTop: Math.round(h.top) }; })()`);
+      assert.ok(y.mTop < y.hTop, 'rail buttons must follow layout order vertically');
+      const st = await evaluate(`window.pelix.call('state.get')`);
+      assert.deepEqual(st.state.settings.layout.newtabMain, ['history', 'bookmarks', 'monitor', 'newtab']);
+      assert.deepEqual(st.state.settings.layout.newtabFoot, ['settings', 'downloads', 'more']);
+      assert.deepEqual(st.state.settings.layout.newtabSizes, { newtab: 60, settings: 32, more: 64 });
+      assert.equal(st.state.settings.layout.newtabSize, 32);
+      const reset = await evaluate(`window.pelix.call('newtab.layout', { reset: true })`);
+      assert.deepEqual(reset.layout.main, ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.deepEqual(reset.layout.foot, ['settings', 'more']);
+      assert.deepEqual(reset.layout.sizes, {});
+      assert.equal(reset.layout.size, 44);
+      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-items [data-nt-id]').length === 6 && document.querySelectorAll('.nt-nav-foot [data-nt-id]').length === 2 && Math.round(document.querySelector('#ntNav [data-nt-id="newtab"]').getBoundingClientRect().width) === 44`, 6000), 'new tab rail did not reset to defaults');
+    });
+
+    await check('newtab rail: edit mode selects, resizes, hides, adds, drags, resizes by grip, toggles blocks and resets', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
+        const out = {};
+        q('#ntNavMore').click(); await sleep(120);
+        out.menuEdit = !!q('#ntMoreMenu [data-nt-menu="edit"]');
+        q('#ntMoreMenu [data-nt-menu="edit"]').click(); await sleep(200);
+        out.editBar = !q('#ntEditBar').hidden; out.editing = q('#nt').classList.contains('nt-editing');
+        out.xCount = qa('#ntNav .nte-x').length; out.gripCount = qa('#ntNav .nte-grip').length;
+        out.toggles = qa('#ntEditBar [data-nte="block"]').map((b) => b.getAttribute('data-block'));
+        q('#ntNav [data-nt-id="history"]').click(); await sleep(150);
+        out.sel = qa('#ntNav .nte-item.sel').map((e) => e.getAttribute('data-nt-id'));
+        out.selInfoBefore = (q('.nte-selinfo') || {}).textContent || '';
+        q('#ntEditBar [data-nte="size-inc"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(80); if (Math.round(q('#ntNav [data-nt-id="history"]').getBoundingClientRect().width) === 45) break; }
+        out.historyW = Math.round(q('#ntNav [data-nt-id="history"]').getBoundingClientRect().width);
+        q('#ntEditBar [data-nte="hide-sel"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(80); if (!q('#ntNav [data-nt-id="history"]')) break; }
+        out.mainAfterHide = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        out.addHasHistory = !!q('#ntEditBar [data-nte="add"][data-nt-id="history"]');
+        q('#ntEditBar [data-nte="add"][data-nt-id="history"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(80); if (q('#ntNav [data-nt-id="history"]')) break; }
+        out.mainAfterAdd = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        // Drag "newtab" below "bookmarks" inside the main zone.
+        const dt = new DataTransfer();
+        const dragEl = q('#ntNav [data-nt-id="newtab"]'); const target = q('#ntNav [data-nt-id="bookmarks"]');
+        dragEl.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const tr = target.getBoundingClientRect();
+        const tx = tr.left + tr.width / 2, ty = tr.bottom - 3;
+        target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: tx, clientY: ty }));
+        target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: tx, clientY: ty }));
+        for (let i = 0; i < 30; i++) { await sleep(100); const ids = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id')); if (ids[0] === 'bookmarks' && ids[1] === 'newtab') break; }
+        out.mainAfterDrag = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        // Drag "more" from the foot zone into the main zone before "downloads".
+        const dt2 = new DataTransfer();
+        const moreEl = q('#ntNav [data-nt-id="more"]'); const dl = q('#ntNav [data-nt-id="downloads"]');
+        moreEl.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt2 }));
+        const dr = dl.getBoundingClientRect();
+        const dx = dr.left + dr.width / 2, dy = dr.top + 3;
+        dl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt2, clientX: dx, clientY: dy }));
+        dl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt2, clientX: dx, clientY: dy }));
+        for (let i = 0; i < 30; i++) { await sleep(100); const ids = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id')); if (ids[2] === 'more') break; }
+        out.mainAfterCross = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        out.footAfterCross = qa('.nt-nav-foot [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        // Resize "monitor" with the corner grip up to the 64 px clamp.
+        const grip = q('#ntNav [data-nt-id="monitor"] .nte-grip');
+        const gr = grip.getBoundingClientRect(); const sx = gr.left + 4, sy = gr.top + 4;
+        grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy }));
+        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: sx + 60, clientY: sy + 60 }));
+        await sleep(120);
+        window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: sx + 60, clientY: sy + 60 }));
+        for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('#ntNav [data-nt-id="monitor"]').getBoundingClientRect().width) === 64) break; }
+        out.monitorW = Math.round(q('#ntNav [data-nt-id="monitor"]').getBoundingClientRect().width);
+        // Toggle the widgets block off and on from the edit bar.
+        out.widgetsBefore = !q('#ntWidgets').hidden && !q('#ntWMusic').hidden;
+        q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(100); if (q('#ntWidgets').hidden) break; }
+        out.widgetsHidden = q('#ntWidgets').hidden && q('#ntWMusic').hidden;
+        out.toggleOff = q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').getAttribute('aria-pressed');
+        q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(100); if (!q('#ntWidgets').hidden) break; }
+        out.widgetsBack = !q('#ntWidgets').hidden && !q('#ntWMusic').hidden;
+        await sleep(250);
+        const st = await window.pelix.call('state.get');
+        out.layout = st.state.settings.layout; out.showWidgets = st.state.settings.startPage.showWidgets;
+        q('#ntEditBar [data-nte="reset"]').click();
+        for (let i = 0; i < 30; i++) { await sleep(100); const f = qa('.nt-nav-foot [data-nt-id]').map((e) => e.getAttribute('data-nt-id')); if (f.join() === 'settings,more') break; }
+        out.resetMain = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        out.resetFoot = qa('.nt-nav-foot [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
+        out.resetW = Math.round(q('#ntNav [data-nt-id="newtab"]').getBoundingClientRect().width);
+        out.stillEditing = !q('#ntEditBar').hidden;
+        q('#ntEditBar [data-nte="done"]').click(); await sleep(250);
+        out.afterDone = { editing: q('#nt').classList.contains('nt-editing'), barHidden: q('#ntEditBar').hidden, xCount: qa('#ntNav .nte-x').length, gripCount: qa('#ntNav .nte-grip').length };
+        return out;
+      })()`);
+      assert.equal(r.menuEdit, true, 'More menu must offer the edit entry');
+      assert.equal(r.editBar, true); assert.equal(r.editing, true);
+      assert.equal(r.xCount, 8, 'hide handles for all 8 rail buttons');
+      assert.equal(r.gripCount, 8, 'resize grips for all 8 rail buttons');
+      assert.deepEqual(r.toggles, ['showClock', 'showDate', 'showWeather', 'showWorkspaces', 'showWidgets']);
+      assert.deepEqual(r.sel, ['history']);
+      assert.match(r.selInfoBefore, /44/);
+      assert.equal(r.historyW, 45, '+ button bumps the selected rail button by 1 px');
+      assert.deepEqual(r.mainAfterHide, ['newtab', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.equal(r.addHasHistory, true);
+      assert.deepEqual(r.mainAfterAdd, ['newtab', 'bookmarks', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.deepEqual(r.mainAfterDrag, ['bookmarks', 'newtab', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.deepEqual(r.mainAfterCross, ['bookmarks', 'newtab', 'more', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.deepEqual(r.footAfterCross, ['settings']);
+      assert.equal(r.monitorW, 64, 'grip resizes up to the 64 px clamp');
+      assert.equal(r.widgetsBefore, true);
+      assert.equal(r.widgetsHidden, true, 'toggling widgets hides the widget column and music block');
+      assert.equal(r.toggleOff, 'false');
+      assert.equal(r.widgetsBack, true);
+      assert.deepEqual(r.layout.newtabMain, ['bookmarks', 'newtab', 'more', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.deepEqual(r.layout.newtabFoot, ['settings']);
+      assert.deepEqual(r.layout.newtabSizes, { history: 45, monitor: 64 });
+      assert.equal(r.layout.newtabSize, 44);
+      assert.equal(r.showWidgets, true);
+      assert.deepEqual(r.resetMain, ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.deepEqual(r.resetFoot, ['settings', 'more']);
+      assert.equal(r.resetW, 44);
+      assert.equal(r.stillEditing, true, 'reset keeps the edit bar open');
+      assert.equal(r.afterDone.editing, false);
+      assert.equal(r.afterDone.barHidden, true);
+      assert.equal(r.afterDone.xCount, 0);
+      assert.equal(r.afterDone.gripCount, 0);
+      assert.deepEqual(logs, []);
+    });
+
+    await check('newtab rail: ?edit=1 opens edit mode and Escape closes it', async () => {
+      await navigate('pelix://newtab/?edit=1', `location.search === '?edit=1' && !!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      assert.ok(await waitFor(`!document.getElementById('ntEditBar').hidden && document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 8`), '?edit=1 must open edit mode');
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      assert.ok(await waitFor(`document.getElementById('ntEditBar').hidden && !document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 0`), 'Escape must close edit mode');
+      await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      assert.deepEqual(logs, []);
+    });
+
+    // ── Toolbar customization (chrome target + settings editor) ─────────────────────────────
+    const chromeTarget = (targets || []).find((x) => /pelix:\/\/chrome\/$/i.test(x.url));
+    assert.ok(chromeTarget, 'chrome DevTools target not found');
+    const cws = new WebSocket(chromeTarget.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { cws.onopen = res; cws.onerror = rej; });
+    let cseq = 0; const cpend = new Map(); const cerrs = [];
+    cws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.id && cpend.has(msg.id)) {
+        const p = cpend.get(msg.id); cpend.delete(msg.id);
+        if (msg.error) p.reject(new Error(JSON.stringify(msg.error))); else p.resolve(msg.result);
+        return;
+      }
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        cerrs.push('[exception] ' + ((d.exception && d.exception.description) || d.text));
+      } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+        cerrs.push(`[log.error] ${msg.params.entry.text} ${msg.params.entry.url || ''}`);
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        cerrs.push('[console.error] ' + msg.params.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' '));
+      }
+    };
+    const csend = (method, params) => new Promise((resolve, reject) => {
+      const id = ++cseq;
+      const timer = setTimeout(() => {
+        if (!cpend.has(id)) return;
+        cpend.delete(id);
+        reject(new Error(`chrome CDP ${method} timed out after 30s`));
+      }, 30000);
+      const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+      cpend.set(id, { resolve: done(resolve), reject: done(reject) });
+      cws.send(JSON.stringify({ id, method, params: params || {} }));
+    });
+    const ceval = async (expression) => {
+      const r = await csend('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error('chrome eval failed: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
+      return r.result ? r.result.value : undefined;
+    };
+    const cwait = async (expression, timeout = 6000) => {
+      const started = Date.now();
+      while (Date.now() - started < timeout) {
+        try { if (await ceval(expression)) return true; } catch (_) {}
+        await sleep(120);
+      }
+      return false;
+    };
+    try {
+      await csend('Runtime.enable'); await csend('Log.enable');
+
+      await check('chrome toolbar: defaults render nav buttons, toolbar items and the perf chip', async () => {
+        const info = await ceval(`(() => {
+          const ids = (sel) => [...document.querySelectorAll(sel)].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb'));
+          return { left: ids('#tbLeft [data-tb]'), right: ids('#tbActions [data-tb]'), editBar: !document.getElementById('tbEditBar').hidden, model: !!window.PGToolbar, h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height) };
+        })()`);
+        assert.deepEqual(info.left, ['back', 'forward', 'reload', 'home']);
+        assert.deepEqual(info.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.equal(info.editBar, false, 'edit bar starts hidden');
+        assert.equal(info.model, true, 'shared toolbar model is loaded');
+        assert.ok(info.h >= 40, 'toolbar has its normal height (' + info.h + ')');
+      });
+
+      await check('chrome toolbar: layout IPC reorders both zones, resizes and hides buttons', async () => {
+        const saved = await ceval(`window.pelixChrome.call('toolbar.layout', { left: ['home','back','reload'], right: ['perf','menu','music','downloads'], sizes: { home: 42, music: 44 }, size: 30 })`);
+        assert.equal(saved.ok, true);
+        assert.deepEqual(saved.layout.left, ['home', 'back', 'reload']);
+        assert.deepEqual(saved.layout.right, ['perf', 'menu', 'music', 'downloads']);
+        assert.ok(await cwait(`(() => { const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); return l[0] === 'home' && l.length === 3 && document.querySelectorAll('#tbActions [data-tb]').length === 4; })()`), 'toolbar DOM did not apply the saved layout');
+        const info = await ceval(`(() => {
+          const r = (e) => { const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left) }; };
+          const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden);
+          return { left: l.map((e) => ({ id: e.getAttribute('data-tb'), ...r(e) })), right: [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => ({ id: e.getAttribute('data-tb'), ...r(e) })), h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height), layout: null };
+        })()`);
+        assert.deepEqual(info.left.map((x) => x.id), ['home', 'back', 'reload']);
+        assert.deepEqual(info.right.map((x) => x.id), ['perf', 'menu', 'music', 'downloads']);
+        assert.equal(info.left[0].w, 42); assert.equal(info.left[1].w, 30); assert.equal(info.left[2].w, 30);
+        assert.ok(info.left[0].x < info.left[1].x && info.left[1].x < info.left[2].x, 'left buttons must follow layout order');
+        assert.equal(info.right[1].w, 30, 'menu uses global size 30');
+        assert.equal(info.right[2].w, 44, 'music keeps per-button size 44');
+        assert.ok(info.h >= 54, 'toolbar grows for the 44px button (' + info.h + ')');
+        const st = await ceval(`window.pelixChrome.call('state.get')`);
+        assert.deepEqual(st.state.settings.layout.toolbarLeft, ['home', 'back', 'reload']);
+        assert.deepEqual(st.state.settings.layout.toolbarItems, ['perf', 'menu', 'music', 'downloads']);
+        assert.deepEqual(st.state.settings.layout.toolbarSizes, { home: 42, music: 44 });
+        assert.equal(st.state.settings.layout.toolbarSize, 30);
+        assert.equal(st.state.settings.layout.toolbarLayoutVersion, 2);
+      });
+
+      await check('chrome toolbar: edit mode on the bar selects, resizes, hides, adds, drags and resets buttons', async () => {
+        const ed = await evaluate(`window.pelix.call('toolbar.edit', {})`);
+        assert.equal(ed.ok, true);
+        assert.ok(await cwait(`document.getElementById('toolbar').classList.contains('tb-editing') && !document.getElementById('tbEditBar').hidden`), 'edit mode did not start on chrome');
+        const start = await ceval(`(() => ({ grips: document.querySelectorAll('.tbe-grip').length, xs: document.querySelectorAll('.tbe-x').length, adds: [...document.querySelectorAll('#tbEditBar [data-tbe="add"]')].map((e) => e.getAttribute('data-tb-id')) }))()`);
+        assert.equal(start.grips, 7, 'grips for 3 left + 4 right visible buttons');
+        assert.equal(start.xs, 7);
+        for (const id of ['forward', 'sidebar', 'music'].filter((x) => x !== 'music')) assert.ok(start.adds.includes(id), `hidden list should contain ${id}`);
+        const r = await ceval(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const q = (s) => document.querySelector(s);
+          const out = {};
+          q('#tbActions [data-tb="music"]').click(); await sleep(120);
+          out.sel = [...document.querySelectorAll('.tbe-item.sel')].map((e) => e.getAttribute('data-tb'));
+          out.selInfoBefore = (q('.tbe-selinfo') || {}).textContent || '';
+          q('#tbEditBar [data-tbe="size-inc"]').click();
+          for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('#tbActions [data-tb="music"]').getBoundingClientRect().width) === 45) break; }
+          out.musicW = Math.round(q('#tbActions [data-tb="music"]').getBoundingClientRect().width);
+          out.selInfo = (q('.tbe-selinfo') || {}).textContent || '';
+          q('#tbActions [data-tb="music"] .tbe-x').click();
+          for (let i = 0; i < 30; i++) { await sleep(100); if (!q('#tbActions [data-tb="music"]')) break; }
+          out.rightAfterHide = [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb'));
+          out.addHasMusic = !!q('#tbEditBar [data-tbe="add"][data-tb-id="music"]');
+          q('#tbEditBar [data-tbe="add"][data-tb-id="music"]').click();
+          for (let i = 0; i < 30; i++) { await sleep(100); if (q('#tbActions [data-tb="music"]')) break; }
+          out.rightAfterAdd = [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb'));
+          // Drag "home" after "back" inside the left zone.
+          const home = q('#tbLeft [data-tb="home"]'); const back = q('#tbLeft [data-tb="back"]');
+          const dt = new DataTransfer();
+          home.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          const br = back.getBoundingClientRect();
+          const x = br.right - 2, y = br.top + br.height / 2;
+          back.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+          back.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: y }));
+          home.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          for (let i = 0; i < 30; i++) { await sleep(100); const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); if (l[0] === 'back' && l[1] === 'home') break; }
+          out.leftAfterDrag = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb'));
+          // Corner grip: drag "home" to the maximum size (48).
+          const h2 = q('#tbLeft [data-tb="home"]'); const grip = h2.querySelector('.tbe-grip');
+          const gr = grip.getBoundingClientRect(); const sx = gr.left + 4, sy = gr.top + 4;
+          grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy }));
+          window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: sx + 40, clientY: sy + 40 }));
+          await sleep(80);
+          window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: sx + 40, clientY: sy + 40 }));
+          for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('#tbLeft [data-tb="home"]').getBoundingClientRect().width) === 48) break; }
+          out.homeW = Math.round(q('#tbLeft [data-tb="home"]').getBoundingClientRect().width);
+          for (let i = 0; i < 30; i++) { await sleep(100); const st = await window.pelixChrome.call('state.get'); const l = st.state.settings.layout; if (l.toolbarSizes && l.toolbarSizes.home === 48 && l.toolbarSizes.music === 45 && l.toolbarLeft.join() === 'back,home,reload') break; }
+          out.layout = (await window.pelixChrome.call('state.get')).state.settings.layout;
+          return out;
+        })()`);
+        assert.deepEqual(r.sel, ['music']);
+        assert.match(r.selInfoBefore, /44/);
+        assert.match(r.selInfo, /45/);
+        assert.equal(r.musicW, 45, '+ button bumps the selected button by 1px');
+        assert.deepEqual(r.rightAfterHide, ['perf', 'menu', 'downloads']);
+        assert.equal(r.addHasMusic, true);
+        assert.deepEqual(r.rightAfterAdd, ['perf', 'menu', 'downloads', 'music']);
+        assert.deepEqual(r.leftAfterDrag, ['back', 'home', 'reload']);
+        assert.equal(r.homeW, 48, 'grip resizes up to the 48px clamp');
+        assert.deepEqual(r.layout.toolbarLeft, ['back', 'home', 'reload']);
+        assert.deepEqual(r.layout.toolbarItems, ['perf', 'menu', 'downloads', 'music']);
+        assert.deepEqual(r.layout.toolbarSizes, { home: 48, music: 45 });
+        // Reset from the on-bar edit bar restores defaults, then Done closes edit mode.
+        const done = await ceval(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          document.querySelector('#tbEditBar [data-tbe="reset"]').click();
+          for (let i = 0; i < 30; i++) { await sleep(100); const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); if (l.join() === 'back,forward,reload,home' && document.querySelectorAll('#tbActions [data-tb]').length === 9) break; }
+          document.querySelector('#tbEditBar [data-tbe="done"]').click(); await sleep(150);
+          return { left: [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')), right: [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb')), editing: document.getElementById('toolbar').classList.contains('tb-editing'), editBar: !document.getElementById('tbEditBar').hidden };
+        })()`);
+        assert.deepEqual(done.left, ['back', 'forward', 'reload', 'home']);
+        assert.deepEqual(done.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.equal(done.editing, false);
+        assert.equal(done.editBar, false);
+      });
+
+      await check('settings toolbar editor: WYSIWYG drag/hide/add/reset syncs to the real toolbar', async () => {
+        logs = [];
+        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 13`, 10000);
+        const init = await evaluate(`(() => ({
+          left: [...document.querySelectorAll('.tbx [data-tbx-zone="left"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')),
+          right: [...document.querySelectorAll('.tbx [data-tbx-zone="right"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')),
+          omni: !!document.querySelector('.tbx-omni'), grips: document.querySelectorAll('.tbx .tbxi-grip').length, xs: document.querySelectorAll('.tbx .tbxi-x').length,
+          hiddenIds: [...document.querySelectorAll('.tbx-hidden .btn')].map((b) => b.getAttribute('data-add-id')), allSize: !!document.querySelector('.tbx-wrap').parentElement.querySelector('input[type=range]'),
+          actions: [...document.querySelectorAll('.tbx-actions .btn')].map((b) => b.textContent.trim()),
+          err: (document.querySelector('.banner.err') || {}).textContent || ''
+        }))()`);
+        assert.equal(init.err, '');
+        assert.deepEqual(init.left, ['back', 'forward', 'reload', 'home']);
+        assert.deepEqual(init.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.equal(init.omni, true); assert.equal(init.grips, 13); assert.equal(init.xs, 13);
+        assert.deepEqual(init.hiddenIds, ['history', 'bookmarks', 'passwords', 'translate', 'split'], 'only optional/extra buttons are hidden by default');
+        assert.equal(init.allSize, true, 'global size slider is present');
+        assert.equal(init.actions.length, 2, 'reset + edit-on-bar actions');
+        const r = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
+          const out = {};
+          q('.tbx [data-tbx-id="music"]').click(); await sleep(200);
+          out.sel = qa('.tbx .tbxi.sel').map((e) => e.getAttribute('data-tbx-id'));
+          const slider = q('.tbx-inspector input[type=range]'); slider.value = '40'; slider.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('.tbx [data-tbx-id="music"]').getBoundingClientRect().width) === 40) break; }
+          out.musicW = Math.round(q('.tbx [data-tbx-id="music"]').getBoundingClientRect().width);
+          q('.tbx [data-tbx-id="music"] .tbxi-x').click();
+          for (let i = 0; i < 30; i++) { await sleep(100); if (!q('.tbx [data-tbx-zone="right"] [data-tbx-id="music"]')) break; }
+          out.hiddenHasMusic = qa('.tbx-hidden .btn').some((b) => b.getAttribute('data-add-id') === 'music');
+          const add = qa('.tbx-hidden .btn').find((b) => b.getAttribute('data-add-id') === 'music'); if (add) add.click();
+          for (let i = 0; i < 30; i++) { await sleep(100); if (q('.tbx [data-tbx-zone="right"] [data-tbx-id="music"]')) break; }
+          out.rightAfterAdd = qa('.tbx [data-tbx-zone="right"] .tbxi').map((e) => e.getAttribute('data-tbx-id'));
+          // Drag "home" before "back" in the left zone.
+          const home = q('.tbx [data-tbx-id="home"]'); const back = q('.tbx [data-tbx-id="back"]');
+          const dt = new DataTransfer();
+          home.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          const br = back.getBoundingClientRect();
+          back.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: br.left + 2, clientY: br.top + 5 }));
+          back.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: br.left + 2, clientY: br.top + 5 }));
+          home.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          for (let i = 0; i < 30; i++) { await sleep(100); const l = qa('.tbx [data-tbx-zone="left"] .tbxi').map((e) => e.getAttribute('data-tbx-id')); if (l[0] === 'home') break; }
+          out.leftAfterDrag = qa('.tbx [data-tbx-zone="left"] .tbxi').map((e) => e.getAttribute('data-tbx-id'));
+          out.layout = (await window.pelix.call('state.get')).state.settings.layout;
+          const eob = qa('.tbx-actions .btn').find((b) => /Редактировать|Edit on/.test(b.textContent)); if (eob) eob.click();
+          await sleep(250);
+          return out;
+        })()`);
+        assert.deepEqual(r.sel, ['music']);
+        assert.equal(r.musicW, 40, 'inspector size slider resizes the item');
+        assert.equal(r.hiddenHasMusic, true);
+        assert.deepEqual(r.rightAfterAdd, ['sidebar', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf', 'music']);
+        assert.equal(r.leftAfterDrag[0], 'home');
+        assert.equal(r.layout.toolbarSizes.music, 40);
+        assert.ok(await cwait(`document.getElementById('toolbar').classList.contains('tb-editing')`), 'edit-on-bar button must enable chrome edit mode');
+        // Reset the panel from settings, confirm both the editor and the real chrome bar return to defaults.
+        const reset = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const btn = [...document.querySelectorAll('.tbx-actions .btn')].find((b) => /Сбросить панель|Reset toolbar/.test(b.textContent));
+          if (btn) btn.click();
+          for (let i = 0; i < 30; i++) { await sleep(100); const l = [...document.querySelectorAll('.tbx [data-tbx-zone="left"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')); if (l.join() === 'back,forward,reload,home') break; }
+          return { left: [...document.querySelectorAll('.tbx [data-tbx-zone="left"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')), right: [...document.querySelectorAll('.tbx [data-tbx-zone="right"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')) };
+        })()`);
+        assert.deepEqual(reset.left, ['back', 'forward', 'reload', 'home']);
+        assert.deepEqual(reset.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.ok(await cwait(`(() => { const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); const rr = [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb')); return l.join() === 'back,forward,reload,home' && rr.length === 9 && rr[0] === 'sidebar' && rr[rr.length - 1] === 'perf'; })()`), 'chrome toolbar did not follow the settings reset');
+        // Close edit mode from the on-bar edit bar and verify clean exit.
+        await ceval(`document.querySelector('#tbEditBar [data-tbe="done"]').click()`);
+        assert.ok(await cwait(`!document.getElementById('toolbar').classList.contains('tb-editing') && document.getElementById('tbEditBar').hidden`), 'Done must close edit mode');
+        assert.deepEqual(logs, []);
+      });
+
+      await check('settings: new tab sidebar card exposes size slider, hidden list, reset and edit action', async () => {
+        logs = [];
+        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 13`, 10000);
+        const info = await evaluate(`(async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const findCard = () => [...document.querySelectorAll('.card')].find((c) => /Меню новой вкладки|New tab sidebar/.test((c.querySelector('h2') || {}).textContent || ''));
+          const card = findCard();
+          if (!card) return { found: false };
+          const actions = [...card.querySelectorAll('.setting-actions .btn')].map((b) => b.textContent.trim());
+          const range = card.querySelector('input[type=range]');
+          const before = (await window.pelix.call('state.get')).state.settings.layout.newtabSize;
+          range.value = '54'; range.dispatchEvent(new Event('change', { bubbles: true }));
+          for (let i = 0; i < 30; i++) { await sleep(100); const st = await window.pelix.call('state.get'); if (st.state.settings.layout.newtabSize === 54) break; }
+          const after = (await window.pelix.call('state.get')).state.settings.layout.newtabSize;
+          const card2 = findCard();
+          const btns = [...card2.querySelectorAll('.setting-actions .btn')];
+          const range2 = card2.querySelector('input[type=range]');
+          const rangeAfter = range2 ? range2.value : '';
+          const hiddenNote = (card2.querySelector('.note') || {}).textContent || '';
+          btns[0].click();
+          for (let i = 0; i < 30; i++) { await sleep(100); const st = await window.pelix.call('state.get'); if (st.state.settings.layout.newtabSize === 44) break; }
+          const final = (await window.pelix.call('state.get')).state.settings.layout.newtabSize;
+          return { found: true, hasRange: !!range, actions, before, after, rangeAfter, hiddenNote, final, err: (document.querySelector('.banner.err') || {}).textContent || '' };
+        })()`);
+        assert.equal(info.found, true, 'new tab sidebar card must be rendered in Settings → Layout');
+        assert.equal(info.err, '');
+        assert.equal(info.hasRange, true);
+        assert.deepEqual(info.actions, ['Сбросить меню', 'Редактировать на новой вкладке']);
+        assert.equal(info.before, 44);
+        assert.equal(info.after, 54, 'size slider persists the global rail button size');
+        assert.equal(info.rangeAfter, '54');
+        assert.equal(info.final, 44, 'reset button restores the default rail size');
+        assert.deepEqual(logs, []);
+      });
+
+      await check('chrome toolbar: no console errors during customization', async () => {
+        assert.deepEqual(cerrs, []);
+      });
+    } finally {
+      try {
+        await ceval(`(async () => { const done = document.querySelector('#tbEditBar [data-tbe="done"]'); if (done) done.click(); await window.pelixChrome.call('toolbar.layout', { reset: true }); return true; })()`);
+      } catch (_) {}
+      try { cws.close(); } catch (_) {}
+    }
+  } catch (err) {
+    failed++;
+    results.push('FATAL ' + (err && err.stack || err));
+  } finally {
+    try { if (ws) ws.close(); } catch (_) {}
+    if (child.pid) await killTree(child.pid);
+    await sleep(400);
+  }
+
+  console.log(results.join('\n'));
+  console.log(`\n${results.filter((x) => x.startsWith('PASS')).length} passed, ${failed} failed`);
+  if (failed) console.log('app stderr (tail):\n' + stderr.slice(-1200));
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });

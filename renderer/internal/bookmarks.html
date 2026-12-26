@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline' pelix:; img-src 'self' pelix: pelix-media: data:; media-src pelix: pelix-media:; font-src 'self' pelix:; connect-src pelix: pelix-media:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://shared/ui.css">
+<link rel="stylesheet" href="pelix://internal/internal.css">
+</head>
+<body>
+<div id="topbar"></div>
+<div class="page" id="app">
+  <div class="page-head">
+    <div class="grow">
+      <h1 data-i18n="bookmarks.title"></h1>
+      <div class="sub" data-i18n="bookmarks.subtitle"></div>
+    </div>
+  </div>
+  <div id="bmBanner"></div>
+  <section class="card">
+    <h2><span class="ic" data-icon="plus" data-size="17"></span><span data-i18n="bookmarks.addTitle"></span></h2>
+    <form class="bookmark-add" id="bmAdd" autocomplete="off">
+      <input class="input" id="bmUrl" type="text" spellcheck="false" data-i18n-placeholder="bookmarks.urlPlaceholder">
+      <input class="input" id="bmTitle" type="text" data-i18n-placeholder="bookmarks.titlePlaceholder">
+      <button class="btn primary" id="bmAddBtn" type="submit" data-i18n="bookmarks.add"></button>
+    </form>
+  </section>
+  <div id="bmList"></div>
+</div>
+<script src="pelix://shared/icons.js"></script>
+<script src="pelix://shared/ui.js"></script>
+<script src="pelix://shared/page.js"></script>
+<script src="pelix://bookmarks/bookmarks.js"></script>
+</body>
+</html>

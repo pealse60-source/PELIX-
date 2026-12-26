@@ -1,0 +1,84 @@
+/* PELIX — startup splash: live crimson-eclipse canvas scene, HUD frame, vector wordmark and real progress. */
+:root {
+  --accent: #ff2a3d; --accent2: #ff6372; --ink: #07030a; --text: #fff5f6; --muted: rgba(255, 228, 232, .66);
+  --font: "Segoe UI", "Segoe UI Variable", Tahoma, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+body.sp-body {
+  font: 13px/1.4 var(--font); color: var(--text); user-select: none; cursor: default;
+  background: radial-gradient(120% 90% at 50% 30%, #2a0a14 0%, #10040a 48%, #050205 100%);
+  -webkit-app-region: drag;
+}
+button { font: inherit; color: inherit; -webkit-app-region: no-drag; }
+
+.sp { position: relative; width: 100vw; height: 100vh; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 30px 58px; isolation: isolate; }
+.sp-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: -3; }
+.sp-vignette { position: absolute; inset: 0; z-index: -2; pointer-events: none;
+  background: radial-gradient(120% 95% at 50% 34%, transparent 42%, rgba(4, 1, 3, .55) 82%, rgba(3, 1, 2, .86) 100%),
+    linear-gradient(180deg, rgba(4, 1, 3, .35), transparent 22%, transparent 74%, rgba(4, 1, 3, .78)); }
+
+/* HUD frame: corner brackets + thin side rails */
+.sp-hud { position: absolute; inset: 12px; pointer-events: none; z-index: -1; }
+.sp-hud i { position: absolute; display: block; }
+.sp-hud .tl, .sp-hud .tr, .sp-hud .bl, .sp-hud .br { width: 22px; height: 22px; border: 0 solid rgba(255, 96, 112, .62); filter: drop-shadow(0 0 5px rgba(255, 42, 61, .55)); }
+.sp-hud .tl { left: 0; top: 0; border-left-width: 1.5px; border-top-width: 1.5px; }
+.sp-hud .tr { right: 0; top: 0; border-right-width: 1.5px; border-top-width: 1.5px; }
+.sp-hud .bl { left: 0; bottom: 0; border-left-width: 1.5px; border-bottom-width: 1.5px; }
+.sp-hud .br { right: 0; bottom: 0; border-right-width: 1.5px; border-bottom-width: 1.5px; }
+.sp-hud-line { top: 22px; height: 1px; width: 46px; background: linear-gradient(90deg, rgba(255, 96, 112, .5), transparent); }
+.sp-hud-line.l { left: 12px; }
+.sp-hud-line.r { right: 12px; transform: scaleX(-1); }
+.sp-hud::before, .sp-hud::after { content: ''; position: absolute; top: 26px; width: 5px; height: 5px; border-radius: 50%; background: #ff5a6c; box-shadow: 0 0 8px 2px rgba(255, 42, 61, .8); opacity: .8; }
+.sp-hud::before { left: 62px; }
+.sp-hud::after { right: 62px; }
+
+/* Wordmark block (eclipse is painted on the canvas right above it) */
+.sp-brand { position: relative; width: min(336px, 56vw); aspect-ratio: 464 / 100; margin-top: 6px; filter: drop-shadow(0 4px 18px rgba(255, 42, 61, .32)); z-index: 1; }
+.sp-brand .pelix-word { width: 100%; height: 100%; }
+body.first .sp-brand { width: min(282px, 50vw); margin-top: 0; }
+
+/* First-launch welcome block */
+.sp-welcome { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 14px; max-width: 500px; text-align: center; position: relative; z-index: 1; }
+.sp-welcome[hidden] { display: none; }
+.sp-kicker { font-size: 10px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: #ff7b8a; animation: spFadeIn .5s ease .42s both; }
+.sp-wtitle { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .01em; color: #fff; text-shadow: 0 0 18px rgba(255, 42, 61, .36); animation: spFadeUp .55s cubic-bezier(.2, .8, .2, 1) .5s both; }
+.sp-wtext { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); animation: spFadeUp .55s cubic-bezier(.2, .8, .2, 1) .6s both; }
+.sp-tips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+.sp-tip { display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 10px; border-radius: 13px; font-size: 11px; color: rgba(255, 240, 242, .88); background: rgba(255, 42, 61, .1); border: 1px solid rgba(255, 86, 104, .3); box-shadow: 0 0 14px rgba(255, 42, 61, .12) inset; animation: spFadeUp .5s cubic-bezier(.2, .8, .2, 1) both; }
+.sp-tip:nth-child(1) { animation-delay: .7s; }
+.sp-tip:nth-child(2) { animation-delay: .8s; }
+.sp-tip:nth-child(3) { animation-delay: .9s; }
+.sp-tip i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent2); box-shadow: 0 0 8px rgba(255, 42, 61, .9); display: block; }
+
+/* Footer: thin real progress bar, percent, status, stage, version, skip */
+.sp-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 22px; background: linear-gradient(180deg, transparent, rgba(4, 1, 4, .82)); z-index: 2; }
+.sp-progress { position: relative; flex: 1 1 auto; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.sp-progress i { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; border-radius: 2px; background: linear-gradient(90deg, #b40d25, #ff3348 55%, #ff8b98); box-shadow: 0 0 10px rgba(255, 42, 61, .85); transition: width .32s cubic-bezier(.25, .7, .2, 1); }
+.sp-progress::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .22), transparent); opacity: 0; animation: spBarGlint 2.6s ease-in-out 1s infinite; pointer-events: none; }
+.sp-pct { flex: 0 0 auto; min-width: 34px; text-align: right; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: #ffe1e5; text-shadow: 0 0 10px rgba(255, 42, 61, .55); }
+.sp-status { flex: 0 0 auto; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: rgba(255, 228, 232, .74); }
+.sp-stage { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: rgba(255, 214, 220, .48); }
+.sp-stage:empty { display: none; }
+.sp-ver { flex: 0 0 auto; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: rgba(255, 228, 232, .5); padding: 2px 7px; border-radius: 8px; border: 1px solid rgba(255, 70, 90, .26); background: rgba(8, 3, 5, .5); }
+.sp-skip { flex: 0 0 auto; height: 24px; padding: 0 11px; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 600; color: rgba(255, 232, 235, .86); background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 70, 90, .24); transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .12s; }
+.sp-skip:hover { color: #fff; background: rgba(255, 42, 61, .24); border-color: rgba(255, 100, 116, .62); box-shadow: 0 0 14px rgba(255, 42, 61, .42); }
+.sp-skip:active { transform: translateY(1px); }
+.sp-skip:focus-visible { outline: 2px solid rgba(255, 100, 116, .8); outline-offset: 2px; }
+
+@media (max-width: 590px) {
+  .sp-stage { display: none; }
+  .sp-foot { gap: 8px; padding: 0 16px; }
+  body.first .sp-welcome { margin-top: 8px; }
+  body.first .sp-tips { display: none; }
+}
+
+/* Keyframes */
+@keyframes spFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes spBarGlint { 0% { opacity: 0; transform: translateX(-60%); } 30% { opacity: .9; } 60% { opacity: 0; transform: translateX(60%); } 100% { opacity: 0; transform: translateX(60%); } }
+
+/* Motion off — only the browser's own animation setting (splash-preload info.reduceMotion) sets no-anim.
+   The OS-level prefers-reduced-motion media query is intentionally not used here. */
+body.no-anim .sp *, body.no-anim .sp *::before, body.no-anim .sp *::after { animation: none !important; transition: none !important; }
+body.no-anim .sp-progress::after { display: none; }

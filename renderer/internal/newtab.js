@@ -1,0 +1,1527 @@
+/* PELIX — new tab page: full-bleed crimson-eclipse art, icon-only left rail, clock + weather panel,
+   centered brand hero, search with engine picker, chamfered brand tiles and live widgets:
+   system monitor and game mode on the right, wide music player pinned to the bottom. */
+(function () {
+  'use strict';
+  const { h, t, icon, clear, call, btn, promptForm, toast, fillIcons } = window.PU;
+  const PG = window.PG;
+  const NM = window.PGNewtab;
+  const $ = (id) => document.getElementById(id);
+  const BUILTIN_WALLPAPERS = ['crimson-abyss', 'carbon-pulse', 'ember-horizon', 'graphite-grid'];
+  const LIVE_WALLPAPERS = ['eclipse', 'mist', 'grid', 'ash'];
+  const NAV = [
+    ['newtab', 'home', 'nav.newtab'],
+    ['history', 'history', 'nav.history'],
+    ['bookmarks', 'bookmark', 'nav.bookmarks'],
+    ['downloads', 'download', 'nav.downloads'],
+    ['monitor', 'activity', 'nav.monitor'],
+    ['passwords', 'key', 'nav.passwords']
+  ];
+  const PROFILES = ['max', 'balanced', 'normal', 'custom'];
+  const MON_MAX = 60;
+  const BLOCKS = [
+    ['showClock', 'settings.showClock'],
+    ['showDate', 'settings.showDate'],
+    ['showWeather', 'settings.showWeather'],
+    ['showWorkspaces', 'settings.showWorkspaces'],
+    ['showWidgets', 'settings.showWidgets']
+  ];
+  const S = {
+    state: null, engine: '', engineTouched: false, engineMenuOpen: false, menuOpen: false,
+    dragIdx: -1, weather: null, weatherLoading: false, clockTimer: null, particleKey: '',
+    game: null, sample: null, monSub: false, monTimer: null, monPolling: false,
+    hist: { cpu: [], ram: [] }, muSig: '', uiSig: '',
+    ntEdit: false, ntSel: '', ntDragId: null, ntResizing: null
+  };
+
+  // Brand marks for site tiles, keyed by hostname. All SVG here is static, trusted markup.
+  const BRAND_SVG = {
+    youtube: '<svg viewBox="0 0 48 48"><rect x="4" y="10" width="40" height="28" rx="8" fill="#ff1e2d"/><path d="M20 17.5v13l11-6.5z" fill="#fff"/></svg>',
+    discord: '<svg viewBox="0 0 48 48"><rect x="3" y="5" width="42" height="38" rx="11" fill="#5865f2"/><path d="M17.2 15.6c4.4-1.6 9.2-1.6 13.6 0l.9-2 3 .9c2 3.3 3 7.4 2.8 11.8-1.7 3.4-4.8 5.9-8.7 6.8l-1.7-2.6c.9-.4 1.7-.8 2.4-1.4-4.1 1.7-9 1.7-13.1 0 .8.6 1.6 1 2.4 1.4l-1.7 2.6c-3.9-.9-7-3.4-8.7-6.8-.2-4.4.8-8.5 2.8-11.8l3-.9z" fill="#fff"/><circle cx="18" cy="25" r="2.3" fill="#5865f2"/><circle cx="30" cy="25" r="2.3" fill="#5865f2"/></svg>',
+    steam: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#10161f"/><circle cx="24" cy="24" r="20" fill="none" stroke="#66c0f4" stroke-opacity=".5" stroke-width="1.6"/><circle cx="30.5" cy="18" r="6.4" fill="none" stroke="#fff" stroke-width="3.2"/><circle cx="30.5" cy="18" r="2.4" fill="#66c0f4"/><path d="M7 28.5l10 4.2" stroke="#fff" stroke-width="4.4" stroke-linecap="round"/><circle cx="18.5" cy="33.2" r="5" fill="#66c0f4"/><path d="M10.5 29.8l7.6 3.1" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>',
+    twitch: '<svg viewBox="0 0 48 48"><path d="M8 7h32a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H29l-8 8v-8H8a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4z" fill="#a970ff"/><path d="M18 15.5h3.6v10H18zm8.4 0H30v10h-3.6z" fill="#fff"/></svg>',
+    vk: '<svg viewBox="0 0 48 48"><rect x="3" y="5" width="42" height="38" rx="10" fill="#0077ff"/><path d="M25.2 33.2c-10 0-15.8-6.8-16-18.2h5c.2 8.4 4 12 7 12.7V15h4.8v7.4c2.8-.4 5.6-3.4 6.6-7.4h4.8c-.8 5-3.8 8-6 9.4 2.2 1.2 5.6 3.8 6.8 8.8h-5.2c-1-3.6-3.6-6.2-7.6-6.6v6.6z" fill="#fff"/></svg>',
+    spotify: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#1ed760"/><path d="M12.4 18.8c7.8-2.4 16.4-1.6 23 2.2M14 25.2c6.4-1.8 13.4-1.2 18.8 1.8M15.6 31.4c5-1.4 10.4-1 14.8 1.4" fill="none" stroke="#06140a" stroke-width="3.8" stroke-linecap="round"/></svg>',
+    yandex: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#fff"/><path d="M28.4 10.4H32.6V37.6H28.2V27L22 37.6H17.2L24.4 26.2C21.4 25.2 19.4 22.6 19.4 18.8C19.4 13.6 22.8 10.4 28.4 10.4ZM27.4 14.6C24.8 14.6 23.4 16 23.4 19C23.4 21.8 24.8 23.2 27.4 23.2H28.4V14.6Z" fill="#fc3f1d"/></svg>',
+    google: '<svg viewBox="0 0 48 48"><path fill="#4285f4" d="M43.2 24.4c0-1.5-.2-3-.4-4.4H24v8.4h10.8a9.2 9.2 0 0 1-4 6v5h6.4c3.8-3.4 6-8.6 6-15z"/><path fill="#34a853" d="M24 44c5.4 0 10-1.8 13.2-4.8l-6.4-5c-1.8 1.2-4 2-6.8 2-5.2 0-9.6-3.6-11.2-8.2H6.2v5.2A20 20 0 0 0 24 44z"/><path fill="#fbbc05" d="M12.8 28c-.4-1.2-.6-2.6-.6-4s.2-2.8.6-4v-5.2H6.2a20 20 0 0 0 0 18.4z"/><path fill="#ea4335" d="M24 12c3 0 5.6 1 7.6 3l5.6-5.6A20 20 0 0 0 6.2 14.8V20h6.6C14.4 15.6 18.8 12 24 12z"/></svg>',
+    gmail: '<svg viewBox="0 0 48 48"><rect x="4" y="9" width="40" height="30" rx="6" fill="#fff"/><path d="M5 14.6V37a2.6 2.6 0 0 0 2.6 2.6H13V20.4L24 29l11-8.6V39.6h5.4A2.6 2.6 0 0 0 43 37V14.6L24 29z" fill="#ea4335"/><path d="M5.6 12.8 24 26.8l18.4-14" fill="none" stroke="#ea4335" stroke-width="3.6"/></svg>',
+    github: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#fff"/><path d="M24 9.2a15.2 15.2 0 0 0-4.8 29.6c.8.2 1-.4 1-.8v-2.8c-4.2 1-5.2-1.8-5.2-1.8-.6-1.8-1.6-2.2-1.6-2.2-1.4-1 .2-1 .2-1 1.6.2 2.4 1.6 2.4 1.6 1.4 2.4 3.8 1.8 4.6 1.4.2-1 .6-1.8 1-2.2-3.4-.4-7-1.8-7-7.6 0-1.6.6-3 1.6-4.2-.2-.4-.8-2 .2-4.2 0 0 1.2-.4 4.2 1.6a14.4 14.4 0 0 1 7.6 0c3-2 4.2-1.6 4.2-1.6 1 2.2.4 3.8.2 4.2 1 1.2 1.6 2.6 1.6 4.2 0 5.8-3.6 7.2-7 7.6.6.4 1 1.4 1 2.8v4.4c0 .4.2 1 1 .8A15.2 15.2 0 0 0 24 9.2z" fill="#0d0e12"/></svg>',
+    minecraft: '<svg viewBox="0 0 48 48"><rect x="5" y="5" width="38" height="38" rx="5" fill="#7a4a22"/><rect x="5" y="5" width="38" height="14" fill="#57a83b"/><path d="M5 19h38" stroke="#2f6b1f" stroke-width="2.4"/><rect x="12" y="23" width="8" height="8" fill="#93602f"/><rect x="27" y="27" width="9" height="8" fill="#5c3417"/><rect x="22" y="8" width="4" height="4" fill="#8ee065"/><rect x="34" y="11" width="4" height="4" fill="#8ee065"/><rect x="9" y="10" width="3" height="3" fill="#3e8a27"/></svg>',
+    netflix: '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="7" fill="#0b0305"/><path d="M15 8h6l12 32h-6z" fill="#8b0e17"/><rect x="14" y="8" width="7" height="32" fill="#e50914"/><rect x="27" y="8" width="7" height="32" fill="#e50914"/><path d="M14 8h7l13 32h-7z" fill="#b20710"/><path d="M14 8h7v32h-7z" fill="#e50914"/><path d="M27 8h7v32h-7z" fill="#e50914"/></svg>',
+    wikipedia: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#f8f8f6"/><text x="24" y="33" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-size="28" font-weight="700" fill="#141414">W</text></svg>',
+    habr: '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="#ff7a00"/><text x="24" y="33" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="900" fill="#fff">H</text></svg>',
+    telegram: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#2aabee"/><path d="M10.4 23.6l25.2-9.8c1.2-.4 2.2.2 1.8 1.8l-4.2 20.2c-.4 1.4-1.2 1.8-2.6 1.2l-7.2-5.4-3.4 3.2c-.4.4-.8.8-1.4.8l.6-7.6 13.8-12.4c.6-.6-.2-.8-.8-.4l-17 10.8-7.2-2.2c-1.6-.6-1.6-1.6.4-2.2z" fill="#fff"/></svg>',
+    ozon: '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="#005bff"/><text x="24" y="33" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="900" fill="#fff">O</text></svg>',
+    pikabu: '<svg viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="10" fill="#2b7de9"/><text x="24" y="33" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="900" fill="#fff">P</text></svg>'
+  };
+  const BRAND_HOSTS = [
+    [/(^|\.)youtube\.com$|(^|\.)youtu\.be$/, 'youtube'],
+    [/(^|\.)discord\.(com|gg)$/, 'discord'],
+    [/(^|\.)steampowered\.com$|(^|\.)steamcommunity\.com$/, 'steam'],
+    [/(^|\.)twitch\.tv$/, 'twitch'],
+    [/(^|\.)vk\.com$|(^|\.)vk\.ru$/, 'vk'],
+    [/(^|\.)spotify\.com$/, 'spotify'],
+    [/(^|\.)ya\.ru$|(^|\.)yandex\.[a-z.]+$/, 'yandex'],
+    [/(^|\.)mail\.google\.com$|(^|\.)gmail\.com$/, 'gmail'],
+    [/(^|\.)google\.[a-z.]+$/, 'google'],
+    [/(^|\.)github\.com$/, 'github'],
+    [/(^|\.)minecraft\.net$/, 'minecraft'],
+    [/(^|\.)netflix\.com$/, 'netflix'],
+    [/(^|\.)wikipedia\.org$/, 'wikipedia'],
+    [/(^|\.)habr\.com$/, 'habr'],
+    [/(^|\.)t\.me$|(^|\.)telegram\.(org|me)$/, 'telegram'],
+    [/(^|\.)ozon\.ru$/, 'ozon'],
+    [/(^|\.)pikabu\.ru$/, 'pikabu']
+  ];
+
+  function settings() { return (S.state && S.state.settings) || {}; }
+  function modules() { return settings().modules || {}; }
+  function clampPct(v) { return Math.max(0, Math.min(100, Number(v) || 0)); }
+  function focusSearch() { const q = $('ntQuery'); if (q) { try { q.focus(); q.select(); } catch (_) {} } }
+  function toastFail(r) { toast((r && r.error) || t('toast.actionFailed'), 'error'); }
+  function setVar(el, name, value) { if (el && el.style && el.style.setProperty) el.style.setProperty(name, value); }
+  function withVar(el, name, value) { setVar(el, name, value); return el; }
+  function motionAllowed() {
+    // The browser's own animation setting (theme.animations → body.no-anim set by applyTheme) is the
+    // single source of truth. The OS-level prefers-reduced-motion flag is intentionally NOT consulted:
+    // on Windows it is often enabled globally (VisualFXSetting=3) and used to disable every animation
+    // in PELIX, including the cursor-following eye, even though the in-app setting says "full".
+    return !document.body.classList.contains('no-anim');
+  }
+
+  // ── Eye cursor tracking (lerped CSS vars read by the eye layers in internal.css) ──
+  const EYE = { tx: 0, ty: 0, x: 0, y: 0, raf: 0, bound: false };
+  function applyEye() {
+    const eye = $('ntEye');
+    const nt = $('nt');
+    const ex = EYE.x.toFixed(4), ey = EYE.y.toFixed(4);
+    if (eye) { setVar(eye, '--ex', ex); setVar(eye, '--ey', ey); }
+    if (nt) { setVar(nt, '--px', ex); setVar(nt, '--py', ey); }
+  }
+  function eyeStep() {
+    EYE.raf = 0;
+    const dx = EYE.tx - EYE.x, dy = EYE.ty - EYE.y;
+    EYE.x += dx * 0.18; EYE.y += dy * 0.18;
+    const done = Math.abs(dx) < 0.0015 && Math.abs(dy) < 0.0015;
+    if (done) { EYE.x = EYE.tx; EYE.y = EYE.ty; }
+    applyEye();
+    if (!done) EYE.raf = requestAnimationFrame(eyeStep);
+  }
+  function eyeTarget(e) {
+    const eye = $('ntEye');
+    const r = eye ? eye.getBoundingClientRect() : null;
+    if (!r || !r.width || !r.height) return;
+    // Full deflection within ~0.42 of the smaller viewport side: the eye visibly follows the cursor
+    // across the whole page instead of only nudging near the viewport edges.
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const reach = Math.max(170, Math.min(window.innerWidth, window.innerHeight) * 0.42);
+    EYE.tx = Math.max(-1, Math.min(1, ((e.clientX - cx) / reach) * 1.65));
+    EYE.ty = Math.max(-1, Math.min(1, ((e.clientY - cy) / reach) * 1.65));
+    if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
+  }
+  function eyeReset() {
+    EYE.tx = 0; EYE.ty = 0;
+    if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
+  }
+  function bindEyeTracking() {
+    if (!EYE.bound) {
+      EYE.bound = true;
+      document.addEventListener('pointermove', (e) => {
+        if (!motionAllowed()) { if (EYE.x !== 0 || EYE.y !== 0) eyeReset(); return; }
+        eyeTarget(e);
+      }, { passive: true });
+      // Also follow the cursor after scrolling or when the page appears under a resting pointer.
+      document.addEventListener('pointerover', (e) => { if (motionAllowed() && e && typeof e.clientX === 'number') eyeTarget(e); }, { passive: true });
+      document.documentElement.addEventListener('pointerleave', () => { if (motionAllowed()) eyeReset(); });
+      window.addEventListener('blur', () => { if (motionAllowed()) eyeReset(); });
+    }
+    if (!motionAllowed()) { EYE.x = 0; EYE.y = 0; EYE.tx = 0; EYE.ty = 0; }
+    applyEye();
+  }
+
+  // ── Background & effects ──────────────────────────────────────
+  function wallpaperSpec() {
+    const s = settings();
+    if (!(s.modules && s.modules.wallpaper)) return null;
+    const w = (s.startPage && s.startPage.wallpaper) || {};
+    if (w.type === 'none') return null;
+    if (w.type === 'live' && LIVE_WALLPAPERS.includes(w.value)) return { live: true, scene: w.value };
+    if (w.type === 'builtin' && BUILTIN_WALLPAPERS.includes(w.value)) return { url: `pelix://assets/wallpapers/${w.value}.png` };
+    if (w.type === 'custom') {
+      const list = (S.state.media && S.state.media.wallpapers) || [];
+      const f = list.find((x) => x.file === w.value);
+      if (f) return { url: f.url, custom: true, video: /\.(mp4|webm|m4v)$/i.test(f.file || f.name || '') };
+    }
+    return null;
+  }
+  // Live wallpapers keep running only when the new tab is visible, not in Game Mode (if pause is on),
+  // the Wallpaper and Animations modules are on and animations are not switched off.
+  function liveAllowed(s, spec) {
+    if (!spec || !spec.live) return false;
+    if (document.hidden) return false;
+    if (S.game && S.game.active && (s.gameMode ? s.gameMode.pauseWallpaper !== false : true)) return false;
+    if (s.modules && s.modules.animations === false) return false;
+    if (s.theme && s.theme.animations === 'off') return false;
+    return true;
+  }
+  function stopLive() {
+    if (S.live && S.live.pl) S.live.pl.stop();
+  }
+  function dropLive() {
+    stopLive();
+    if (S.live && S.live.canvas && S.live.canvas.parentNode) S.live.canvas.parentNode.removeChild(S.live.canvas);
+    S.live = null;
+  }
+  function dropVideo() {
+    if (S.video && S.video.el) { try { S.video.el.pause(); S.video.el.removeAttribute('src'); S.video.el.load(); } catch (_) {} if (S.video.el.parentNode) S.video.el.parentNode.removeChild(S.video.el); }
+    S.video = null;
+  }
+  function ensureLive(bg, scene, fps) {
+    const key = `${scene}:${fps}`;
+    const host = window.PGLiveWall;
+    if (!host) return null;
+    if (!S.live || S.live.key !== key) {
+      dropLive();
+      const canvas = document.createElement('canvas');
+      canvas.className = 'nt-live'; canvas.setAttribute('aria-hidden', 'true');
+      bg.appendChild(canvas);
+      S.live = { key, canvas, pl: host.player(canvas, scene, { fps }) };
+    }
+    return S.live;
+  }
+  function applyBg() {
+    const s = settings();
+    const sp = s.startPage || {};
+    const w = sp.wallpaper || {};
+    const spec = wallpaperSpec();
+    const bg = $('ntBg');
+    // Tear down the previous media layer when the wallpaper kind or source changed.
+    const kind = spec ? (spec.live ? `live:${spec.scene}` : spec.video ? `video:${spec.url}` : `img:${spec.url}`) : 'none';
+    if (S.bgKind !== kind) {
+      S.bgKind = kind;
+      if (!spec || !spec.live) dropLive();
+      if (!spec || !spec.video) dropVideo();
+      if (!spec || spec.live || spec.video) { bg.style.backgroundImage = ''; bg.dataset.img = ''; }
+    }
+    if (spec && spec.live) {
+      const fps = w.fps === 60 ? 60 : 30;
+      const live = ensureLive(bg, spec.scene, fps);
+      if (live) live.pl.setFps(fps);
+      bg.classList.add('on');
+      document.body.classList.remove('nt-plain');
+    } else if (spec && spec.video) {
+      if (!S.video || S.video.key !== spec.url) {
+        dropVideo();
+        const v = document.createElement('video');
+        v.className = 'nt-vid'; v.muted = true; v.defaultMuted = true; v.loop = true; v.autoplay = true; v.playsInline = true;
+        v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('aria-hidden', 'true');
+        v.src = spec.url;
+        bg.appendChild(v);
+        S.video = { key: spec.url, el: v };
+      }
+      bg.classList.add('on');
+      document.body.classList.remove('nt-plain');
+    } else if (spec) {
+      const img = `url("${String(spec.url).replace(/"/g, '%22')}")`;
+      if (bg.dataset.img !== img) { bg.style.backgroundImage = img; bg.dataset.img = img; }
+      bg.classList.add('on');
+      document.body.classList.remove('nt-plain');
+    } else {
+      bg.classList.remove('on');
+      bg.style.backgroundImage = ''; bg.dataset.img = '';
+      document.body.classList.add('nt-plain');
+    }
+    // Play / pause the animated layer according to visibility, Game Mode and module gates.
+    if (S.live && S.live.pl) {
+      if (liveAllowed(s, spec)) S.live.pl.start(); else S.live.pl.stop();
+    }
+    if (S.video && S.video.el) {
+      const play = !document.hidden && !(S.game && S.game.active && (s.gameMode ? s.gameMode.pauseWallpaper !== false : true)) && !!spec && !!spec.video;
+      try { if (play) { if (S.video.el.paused) S.video.el.play().catch(() => {}); } else if (!S.video.el.paused) S.video.el.pause(); } catch (_) {}
+    }
+    setVar($('nt'), '--nt-dim', String(typeof w.dim === 'number' ? w.dim : 0.42));
+    const effects = sp.effects || {};
+    const effectsOn = !!(s.modules && s.modules.effects);
+    $('ntGlow').classList.toggle('on', !!spec && effectsOn && !!effects.glow);
+    // Particles
+    const wantParticles = !!spec && effectsOn && !!effects.particles && !!(s.modules && s.modules.animations) && !(s.theme && s.theme.animations === 'off');
+    const host = $('ntParticles');
+    const key = wantParticles ? 'on' : 'off';
+    if (key !== S.particleKey) {
+      S.particleKey = key;
+      clear(host);
+      if (wantParticles) {
+        for (let i = 0; i < 18; i++) {
+          const p = document.createElement('i');
+          p.style.left = `${Math.round((i * 37 + 11) % 100)}%`;
+          setVar(p, '--x', p.style.left);
+          setVar(p, '--y', `${20 + ((i * 23) % 70)}%`);
+          p.style.animationDuration = `${8 + (i % 7) * 1.7}s`;
+          p.style.animationDelay = `${-((i * 1.3) % 9)}s`;
+          p.style.opacity = String(0.18 + (i % 4) * 0.08);
+          p.style.background = i % 3 === 0 ? 'var(--accent)' : 'var(--accent2)';
+          host.appendChild(p);
+        }
+      }
+    }
+  }
+
+  // ── Left icon rail ────────────────────────────────────────────
+  function ntLayout() { return NM.normalize(settings().layout || {}); }
+  function setLocalNtLayout(lay) {
+    const st = S.state; if (!st) return;
+    if (!st.settings) st.settings = {};
+    if (!st.settings.layout) st.settings.layout = {};
+    const l = st.settings.layout;
+    l.newtabMain = lay.main.slice(); l.newtabFoot = lay.foot.slice();
+    l.newtabSizes = Object.assign({}, lay.sizes); l.newtabSize = lay.size;
+    l.newtabLayoutVersion = NM.LAYOUT_VERSION;
+  }
+  function saveNtLayout(patch) {
+    return call('newtab.layout', patch || {}).then((res) => {
+      if (res && res.ok && res.layout) { setLocalNtLayout(res.layout); renderNav(); renderNtEditBar(); return res.layout; }
+      if (S.state) { renderNav(); renderNtEditBar(); }
+      return null;
+    });
+  }
+  function ntCommit(patch) {
+    return saveNtLayout(patch).then((lay) => { if (!lay && S.state) { renderNav(); renderNtEditBar(); } return lay; });
+  }
+  function ntEditBits(id) {
+    if (!S.ntEdit) return [];
+    const hideTitle = t('newtab.editHide');
+    return [
+      h('span', { class: 'nte-x', 'data-nte': 'hide', title: hideTitle, 'aria-label': hideTitle, html: PG.icon('x', 9) }),
+      h('span', { class: 'nte-grip', 'data-nte': 'resize', title: t('newtab.editResize'), draggable: 'false' })
+    ];
+  }
+  function renderNav() {
+    const nav = $('ntNav'); if (!nav) return;
+    const lay = ntLayout();
+    if (S.ntSel && NM.isHidden(lay, S.ntSel)) S.ntSel = '';
+    clear(nav);
+    nav.classList.toggle('nt-editing', !!S.ntEdit);
+    nav.setAttribute('aria-label', t('newtab.navAria'));
+    nav.appendChild(h('a', { class: 'nt-brand', href: 'pelix://newtab/', title: t('nav.newtab'), onClick: (e) => { e.preventDefault(); if (S.ntEdit) return; focusSearch(); } },
+      h('img', { src: 'pelix://assets/brand/pelix-logo-compact.png', alt: t('app.name'), draggable: 'false' }),
+      h('b', { text: t('app.name') })
+    ));
+    const items = h('div', { class: 'nt-nav-items', 'data-nt-zone': 'main' });
+    const foot = h('div', { class: 'nt-nav-foot', 'data-nt-zone': 'foot' });
+    let order = 0;
+    const makeItem = (id) => {
+      order += 1;
+      const sz = NM.sizeOf(lay, id);
+      const label = t(NM.keyFor(id));
+      const active = id === 'newtab';
+      const editing = !!S.ntEdit;
+      const cls = `nt-nav-item${active ? ' active' : ''}${editing ? ' nte-item' : ''}${editing && S.ntSel === id ? ' sel' : ''}`;
+      const style = { width: `${sz}px`, height: `${sz}px`, borderRadius: `${Math.round(sz * 0.27)}px` };
+      const kids = [icon(NM.ICON[id], Math.round(sz * 0.48)), h('span', { text: label })];
+      let el;
+      if (id === 'more') {
+        el = h('button', {
+          class: cls, type: 'button', 'data-nt-id': id, title: label, 'aria-label': label, style,
+          'aria-haspopup': 'menu', 'aria-expanded': S.menuOpen ? 'true' : 'false', draggable: editing ? 'true' : 'false',
+          onClick: (e) => { if (S.ntEdit) { e.preventDefault(); return; } S.menuOpen = !S.menuOpen; renderMoreMenu(); }
+        }, ...kids);
+        el.id = 'ntNavMore';
+      } else {
+        el = h('a', {
+          class: cls, 'data-nt-id': id, href: `pelix://${id}/`, title: label, 'aria-label': label, style,
+          'aria-current': active ? 'page' : undefined, draggable: editing ? 'true' : 'false',
+          onClick: (e) => { e.preventDefault(); if (S.ntEdit) return; if (active) { focusSearch(); return; } PG.go(`pelix://${id}/`); }
+        }, ...kids);
+      }
+      setVar(el, '--i', String(order));
+      setVar(el, '--nt-ic', `${Math.round(sz * 0.48)}px`);
+      if (editing) for (const b of ntEditBits(id)) el.appendChild(b);
+      return el;
+    };
+    for (const id of lay.main) items.appendChild(makeItem(id));
+    if (!lay.main.length && S.ntEdit) items.appendChild(h('span', { class: 'nte-empty', text: t('newtab.editDropHere') }));
+    for (const id of lay.foot) foot.appendChild(makeItem(id));
+    if (!lay.foot.length && S.ntEdit) foot.appendChild(h('span', { class: 'nte-empty', text: t('newtab.editDropHere') }));
+    nav.appendChild(items);
+    nav.appendChild(foot);
+    nav.appendChild(h('div', { class: 'nt-nav-menu', id: 'ntMoreMenu', role: 'menu', hidden: true }));
+    renderMoreMenu();
+  }
+  function renderNtEditBar() {
+    const bar = $('ntEditBar'); if (!bar) return;
+    bar.hidden = !S.ntEdit;
+    if (!S.ntEdit || !S.state) { clear(bar); return; }
+    const lay = ntLayout();
+    if (S.ntSel && NM.isHidden(lay, S.ntSel)) S.ntSel = '';
+    clear(bar);
+    bar.appendChild(h('span', { class: 'nte-title' }, icon('layout', 14), h('b', { text: t('newtab.editTitle') })));
+    bar.appendChild(h('span', { class: 'nte-hint', text: t('newtab.editHint') }));
+    bar.appendChild(h('span', { class: 'nte-spacer' }));
+    if (S.ntSel && !NM.isHidden(lay, S.ntSel)) {
+      const n = NM.sizeOf(lay, S.ntSel);
+      bar.appendChild(h('span', { class: 'nte-selinfo', text: t('newtab.editSelected', { name: t(NM.keyFor(S.ntSel)), n }) }));
+      bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'size-dec', title: t('newtab.editResize'), text: '−' }));
+      bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'size-inc', title: t('newtab.editResize'), text: '+' }));
+      bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'hide-sel', title: t('newtab.editHide'), html: PG.icon('x', 12) }));
+      bar.appendChild(h('span', { class: 'nte-sep' }));
+    }
+    const hidden = NM.ALL.filter((id) => NM.isHidden(lay, id));
+    if (hidden.length) {
+      bar.appendChild(h('span', { class: 'nte-hidden-label', text: t('newtab.editHidden') }));
+      for (const id of hidden) {
+        bar.appendChild(h('button', { class: 'nte-add', type: 'button', 'data-nte': 'add', 'data-nt-id': id, title: t('newtab.editAdd') },
+          icon(NM.ICON[id], 13), h('span', { text: t(NM.keyFor(id)) })));
+      }
+      bar.appendChild(h('span', { class: 'nte-sep' }));
+    }
+    bar.appendChild(h('span', { class: 'nte-hidden-label', text: t('newtab.editBlocks') }));
+    const sp = settings().startPage || {};
+    for (const [key, labelKey] of BLOCKS) {
+      const on = sp[key] !== false;
+      bar.appendChild(h('button', {
+        class: `nte-toggle${on ? ' on' : ''}`, type: 'button', 'data-nte': 'block', 'data-block': key,
+        'aria-pressed': on ? 'true' : 'false', title: t(labelKey), text: t(labelKey)
+      }));
+    }
+    bar.appendChild(h('span', { class: 'nte-sep' }));
+    bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'reset', title: t('newtab.editResetTitle') },
+      icon('refresh', 12), h('span', { text: t('newtab.editReset') })));
+    bar.appendChild(h('button', { class: 'nte-btn primary', type: 'button', 'data-nte': 'done' },
+      icon('check', 12), h('span', { text: t('newtab.editDone') })));
+  }
+  function applyBlockVisibility() {
+    const sp = settings().startPage || {};
+    const showW = sp.showWidgets !== false;
+    const widgets = $('ntWidgets'), music = $('ntWMusic'), root = $('nt');
+    if (widgets) widgets.hidden = !showW;
+    if (music) music.hidden = !showW;
+    if (root) root.classList.toggle('nt-no-widgets', !showW);
+  }
+  async function toggleNtBlock(key) {
+    const st = S.state; if (!st) return;
+    const sp = st.settings.startPage || (st.settings.startPage = {});
+    const prev = sp[key] !== false;
+    const next = !prev;
+    sp[key] = next;
+    if (key === 'showWorkspaces') renderTop();
+    else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') { renderHero(); if (key === 'showWeather' && next && !S.weather && weatherEnabled()) loadWeather(false); }
+    applyBlockVisibility();
+    renderNtEditBar();
+    const r = await call('settings.set', { path: `startPage.${key}`, value: next });
+    if (!r || !r.ok) {
+      sp[key] = prev;
+      if (key === 'showWorkspaces') renderTop();
+      else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') renderHero();
+      applyBlockVisibility();
+      renderNtEditBar();
+      toastFail(r);
+    }
+  }
+  function setNtEdit(on) {
+    const next = !!on;
+    if (S.ntEdit === next) { if (next) { renderNav(); renderNtEditBar(); } return; }
+    S.ntEdit = next;
+    if (!next) { S.ntSel = ''; S.ntDragId = null; S.ntResizing = null; clearNtDrop(); }
+    if (next && S.menuOpen) { S.menuOpen = false; renderMoreMenu(); }
+    const root = $('nt');
+    if (root) root.classList.toggle('nt-editing', next);
+    document.body.classList.toggle('nt-editing', next);
+    renderNav();
+    renderNtEditBar();
+  }
+  function ntHideItem(id) {
+    const lay = ntLayout();
+    if (S.ntSel === id) S.ntSel = '';
+    const main = lay.main.filter((x) => x !== id), foot = lay.foot.filter((x) => x !== id);
+    setLocalNtLayout({ main, foot, sizes: lay.sizes, size: lay.size });
+    renderNav(); renderNtEditBar();
+    ntCommit({ main, foot });
+  }
+  function ntAddItem(id) {
+    const lay = ntLayout();
+    if (!NM.isHidden(lay, id)) return;
+    const main = lay.main.slice(), foot = lay.foot.slice();
+    if (NM.zoneOf(id) === 'foot') foot.push(id); else main.push(id);
+    setLocalNtLayout({ main, foot, sizes: lay.sizes, size: lay.size });
+    S.ntSel = id;
+    renderNav(); renderNtEditBar();
+    ntCommit({ main, foot });
+  }
+  function ntSetSize(id, size, commit) {
+    const lay = ntLayout();
+    const sizes = Object.assign({}, lay.sizes);
+    const clamped = NM.clampSize(size);
+    if (clamped === lay.size) delete sizes[id]; else sizes[id] = clamped;
+    setLocalNtLayout({ main: lay.main, foot: lay.foot, sizes, size: lay.size });
+    renderNav(); renderNtEditBar();
+    if (commit) ntCommit({ sizes });
+  }
+  function ntReset() { S.ntSel = ''; S.ntDragId = null; clearNtDrop(); ntCommit({ reset: true }); }
+  function ntStartResize(e, id) {
+    if (!S.ntEdit) return;
+    e.preventDefault(); e.stopPropagation();
+    const startX = e.clientX, startY = e.clientY;
+    const startSize = NM.sizeOf(ntLayout(), id);
+    let curSize = startSize, moved = false, raf = 0;
+    const move = (ev) => {
+      const dx = ev.clientX - startX, dy = ev.clientY - startY;
+      const next = NM.clampSize(startSize + (Math.abs(dx) >= Math.abs(dy) ? dx : dy));
+      if (next === curSize) return;
+      curSize = next; moved = true;
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; ntSetSize(id, curSize, false); });
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move, true);
+      window.removeEventListener('mouseup', up, true);
+      if (raf) cancelAnimationFrame(raf);
+      S.ntResizing = null;
+      if (moved) ntSetSize(id, curSize, true);
+      else { S.ntSel = id; renderNav(); renderNtEditBar(); }
+    };
+    S.ntResizing = { id };
+    window.addEventListener('mousemove', move, true);
+    window.addEventListener('mouseup', up, true);
+  }
+  function ntDropTarget(e) {
+    const nav = $('ntNav'); const dragId = S.ntDragId; if (!nav || !dragId) return null;
+    const itemEl = e.target && e.target.closest ? e.target.closest('#ntNav [data-nt-id]') : null;
+    let zone = '';
+    if (itemEl && itemEl.closest('.nte-item')) zone = NM.zoneOf(itemEl.getAttribute('data-nt-id'));
+    const mainBox = nav.querySelector('.nt-nav-items'), footBox = nav.querySelector('.nt-nav-foot');
+    if (!zone && mainBox && footBox) {
+      const a = mainBox.getBoundingClientRect(), b = footBox.getBoundingClientRect();
+      zone = e.clientY >= (a.bottom + b.top) / 2 ? 'foot' : 'main';
+    }
+    if (zone !== 'main' && zone !== 'foot') zone = 'main';
+    const container = zone === 'foot' ? footBox : mainBox;
+    if (!container) return null;
+    const list = Array.from(container.querySelectorAll('[data-nt-id]')).filter((el) => el.getAttribute('data-nt-id') !== dragId);
+    let index = list.length; let beforeEl = null;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i].getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) { index = i; beforeEl = list[i]; break; }
+    }
+    return { zone, index, beforeEl, list };
+  }
+  function clearNtDrop() {
+    const nav = $('ntNav'); if (!nav) return;
+    nav.querySelectorAll('.nte-drop-before,.nte-drop-after,.nte-dragging').forEach((x) => x.classList.remove('nte-drop-before', 'nte-drop-after', 'nte-dragging'));
+  }
+  function ntMoveTo(dragId, zone, index) {
+    const lay = ntLayout();
+    const main = lay.main.filter((x) => x !== dragId), foot = lay.foot.filter((x) => x !== dragId);
+    const target = zone === 'foot' ? foot : main;
+    target.splice(Math.max(0, Math.min(target.length, index)), 0, dragId);
+    setLocalNtLayout({ main, foot, sizes: lay.sizes, size: lay.size });
+    S.ntSel = dragId;
+    renderNav(); renderNtEditBar();
+    ntCommit({ main, foot });
+  }
+  function ntEditAction(act, el) {
+    if (act === 'done') { setNtEdit(false); return; }
+    if (act === 'reset') { ntReset(); return; }
+    if (act === 'add') { ntAddItem(el.getAttribute('data-nt-id')); return; }
+    if (act === 'hide') { const host = el.closest('[data-nt-id]'); if (host) ntHideItem(host.getAttribute('data-nt-id')); return; }
+    if (act === 'resize') return;
+    if (act === 'size-dec' || act === 'size-inc') {
+      if (!S.ntSel) return;
+      ntSetSize(S.ntSel, NM.sizeOf(ntLayout(), S.ntSel) + (act === 'size-inc' ? 1 : -1), true); return;
+    }
+    if (act === 'hide-sel') { if (S.ntSel) ntHideItem(S.ntSel); return; }
+    if (act === 'block') { const key = el.getAttribute('data-block'); if (key) toggleNtBlock(key); return; }
+  }
+  function bindNtDnD() {
+    const nav = $('ntNav'); if (!nav || nav.dataset.ntBound === '1') return;
+    nav.dataset.ntBound = '1';
+    nav.addEventListener('dragstart', (e) => {
+      if (!S.ntEdit || S.ntResizing) { e.preventDefault(); return; }
+      const el = e.target && e.target.closest ? e.target.closest('#ntNav [data-nt-id].nte-item') : null;
+      if (!el) return;
+      const id = el.getAttribute('data-nt-id');
+      S.ntDragId = id; S.ntSel = id;
+      try { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; } catch (_) {}
+      el.classList.add('nte-dragging');
+      renderNtEditBar();
+    });
+    nav.addEventListener('dragover', (e) => {
+      if (!S.ntEdit || !S.ntDragId) return;
+      const tgt = ntDropTarget(e); if (!tgt) return;
+      e.preventDefault();
+      try { e.dataTransfer.dropEffect = 'move'; } catch (_) {}
+      nav.querySelectorAll('.nte-drop-before,.nte-drop-after').forEach((x) => x.classList.remove('nte-drop-before', 'nte-drop-after'));
+      const markEl = tgt.beforeEl || tgt.list[tgt.list.length - 1] || null;
+      if (markEl) markEl.classList.add(tgt.beforeEl ? 'nte-drop-before' : 'nte-drop-after');
+    });
+    nav.addEventListener('drop', (e) => {
+      if (!S.ntEdit || !S.ntDragId) return;
+      e.preventDefault();
+      const dragId = S.ntDragId; const tgt = ntDropTarget(e);
+      S.ntDragId = null; clearNtDrop();
+      if (!tgt) { renderNav(); return; }
+      ntMoveTo(dragId, tgt.zone, tgt.index);
+    });
+    nav.addEventListener('dragend', () => {
+      if (!S.ntEdit) return;
+      S.ntDragId = null; clearNtDrop(); renderNav(); renderNtEditBar();
+    });
+    nav.addEventListener('mousedown', (e) => {
+      const grip = e.target && e.target.closest ? e.target.closest('[data-nte="resize"]') : null;
+      if (!grip || !S.ntEdit) return;
+      const host = grip.closest('[data-nt-id]'); if (!host) return;
+      ntStartResize(e, host.getAttribute('data-nt-id'));
+    });
+  }
+  function closeMenu() { if (!S.menuOpen) return; S.menuOpen = false; renderMoreMenu(); }
+  function renderMoreMenu() {
+    const menu = $('ntMoreMenu'); if (!menu) return;
+    menu.hidden = !S.menuOpen;
+    const more = $('ntNavMore');
+    if (more) { more.classList.toggle('active', S.menuOpen); more.setAttribute('aria-expanded', S.menuOpen ? 'true' : 'false'); }
+    clear(menu);
+    if (!S.menuOpen) return;
+    const item = (ic, label, fn) => h('button', { class: 'nt-menu-item', type: 'button', role: 'menuitem', onClick: fn }, icon(ic, 15), h('span', { text: label }));
+    menu.appendChild(h('button', { class: 'nt-menu-item', type: 'button', role: 'menuitem', 'data-nt-menu': 'edit', onClick: () => { closeMenu(); setNtEdit(true); } },
+      icon('layout', 15), h('span', { text: t('newtab.edit') })));
+    menu.appendChild(item('layers', t('workspaces.new'), () => { closeMenu(); newWorkspace(); }));
+    menu.appendChild(item('incognito', t('menu.newPrivate'), () => { closeMenu(); PG.action('newPrivate'); }));
+    menu.appendChild(item('keyboard', t('menu.hotkeys'), () => { closeMenu(); PG.go('pelix://settings/#hotkeys'); }));
+    menu.appendChild(item('info', t('menu.about'), () => { closeMenu(); PG.go('pelix://settings/#about'); }));
+  }
+  async function newWorkspace() {
+    const res = await promptForm({ title: t('workspaces.new'), submitLabel: t('workspaces.new'), fields: [{ name: 'name', label: t('workspaces.nameLabel'), placeholder: t('workspaces.namePlaceholder'), maxLength: 40, value: t('workspaces.defaultName') }] });
+    if (!res) return;
+    const name = String(res.name || '').trim();
+    if (!name) return;
+    const r = await call('workspaces.new', { name });
+    if (!r || !r.ok) toastFail(r);
+  }
+
+  // ── Top bar: workspaces, profile, private badge ───────────────
+  function renderTop() {
+    const st = S.state; if (!st) return;
+    const top = clear($('ntTop'));
+    const wsWrap = h('div', { class: 'nt-ws' });
+    if (!st.settings.startPage || st.settings.startPage.showWorkspaces !== false) {
+      const ws = st.workspaces || { list: [], activeId: '' };
+      for (const w of ws.list || []) {
+        const active = w.id === ws.activeId;
+        wsWrap.appendChild(h('button', {
+          class: `nt-ws-chip${active ? ' active' : ''}`, type: 'button', title: t('workspaces.switch'),
+          onClick: () => { if (w.id !== ws.activeId) call('workspaces.switch', { id: w.id }); }
+        }, h('i', { style: { background: w.color || 'var(--accent)' } }), h('span', { text: w.name })));
+      }
+      wsWrap.appendChild(h('button', { class: 'nt-ws-chip nt-ws-add', type: 'button', title: t('workspaces.new'), onClick: newWorkspace },
+        icon('plus', 12), h('span', { text: t('workspaces.new') })));
+    }
+    top.appendChild(wsWrap);
+    top.appendChild(h('span', { class: 'spacer' }));
+    if (st.profile && st.profile.name) {
+      top.appendChild(h('span', { class: 'nt-prof', title: st.profile.name },
+        h('i', { style: { background: st.profile.color || 'var(--accent)' } }), h('span', { text: st.profile.name })));
+    }
+    if (st.app && st.app.isPrivate) top.appendChild(h('span', { class: 'nt-priv' }, icon('incognito', 13), h('span', { text: t('window.privateBadge') })));
+  }
+
+  // ── Clock + date + weather panel ──────────────────────────────
+  function tickClock() {
+    const st = S.state; if (!st) return;
+    const sp = st.settings.startPage || {};
+    const clock = $('ntClock'), date = $('ntDate'), week = $('ntWeekday'), greet = $('ntGreet');
+    const now = new Date();
+    const locale = PG.lang === 'en' ? 'en-GB' : 'ru-RU';
+    if (clock) {
+      clock.hidden = sp.showClock === false;
+      if (sp.showClock !== false) {
+        const txt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        if (clock.textContent !== txt) {
+          const had = clock.dataset.init === '1';
+          clock.textContent = txt;
+          clock.dataset.init = '1';
+          if (had && motionAllowed()) {
+            clock.classList.remove('tick');
+            void clock.offsetWidth;
+            clock.classList.add('tick');
+          }
+        }
+      }
+    }
+    if (greet) {
+      greet.hidden = sp.showClock === false;
+      if (sp.showClock !== false) {
+        const hr = now.getHours();
+        const key = hr >= 5 && hr < 12 ? 'newtab.greetMorning' : hr >= 12 && hr < 18 ? 'newtab.greetDay' : hr >= 18 && hr < 23 ? 'newtab.greetEvening' : 'newtab.greetNight';
+        greet.textContent = t(key);
+      }
+    }
+    if (date) {
+      const show = sp.showDate !== false;
+      date.hidden = !show;
+      if (week) week.hidden = !show;
+      if (show) {
+        try {
+          const d = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(now).replace(/\s*г\.\s*$/, '');
+          date.textContent = d.charAt(0).toUpperCase() + d.slice(1);
+          const wd = new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(now);
+          if (week) week.textContent = wd.charAt(0).toUpperCase() + wd.slice(1);
+        } catch (_) {
+          date.textContent = now.toLocaleDateString();
+          if (week) week.textContent = '';
+        }
+      }
+    }
+  }
+  function renderHero() {
+    const host = clear($('ntHero')); if (!host) return;
+    const sp = settings().startPage || {};
+    const clockOn = sp.showClock !== false, dateOn = sp.showDate !== false;
+    const left = h('div', { class: 'nt-hero-left' });
+    if (clockOn || dateOn) {
+      left.appendChild(h('div', { class: 'nt-clock', id: 'ntClock', hidden: !clockOn, text: '00:00' }));
+      const meta = h('div', { class: 'nt-hero-meta' },
+        h('div', { class: 'nt-greet', id: 'ntGreet', hidden: !clockOn }),
+        h('div', { class: 'nt-date', id: 'ntDate', hidden: !dateOn }),
+        h('div', { class: 'nt-weekday', id: 'ntWeekday', hidden: !dateOn })
+      );
+      left.appendChild(meta);
+    }
+    host.appendChild(left);
+    host.appendChild(h('button', {
+      class: 'nt-weather', id: 'ntWeather', type: 'button', hidden: true,
+      onClick: () => PG.go('pelix://settings/#start')
+    }));
+    tickClock();
+    renderWeather();
+  }
+  function weatherInfo(code) {
+    const c = Number(code);
+    if (c === 0) return { icon: 'sun', key: 'newtab.wxClear' };
+    if (c === 1 || c === 2) return { icon: 'cloudSun', key: 'newtab.wxPartly' };
+    if (c === 3) return { icon: 'cloud', key: 'newtab.wxCloudy' };
+    if (c === 45 || c === 48) return { icon: 'fog', key: 'newtab.wxFog' };
+    if (c >= 51 && c <= 57) return { icon: 'rain', key: 'newtab.wxDrizzle' };
+    if (c >= 80 && c <= 82) return { icon: 'rain', key: 'newtab.wxShowers' };
+    if (c >= 61 && c <= 67) return { icon: 'rain', key: 'newtab.wxRain' };
+    if ((c >= 71 && c <= 77) || c === 85 || c === 86) return { icon: 'snow', key: 'newtab.wxSnow' };
+    if (c >= 95) return { icon: 'thunder', key: 'newtab.wxThunder' };
+    return { icon: 'cloud', key: 'newtab.wxCloudy' };
+  }
+  function weatherEnabled() {
+    const s = settings();
+    return !!(s.modules && s.modules.weather && s.startPage && s.startPage.showWeather);
+  }
+  async function loadWeather(force) {
+    if (!weatherEnabled()) { S.weather = null; renderWeather(); return; }
+    if (S.weatherLoading) return;
+    S.weatherLoading = true;
+    try {
+      const r = await call('weather.get', { force: !!force });
+      S.weather = r && r.ok ? r : null;
+    } catch (_) { S.weather = null; }
+    S.weatherLoading = false;
+    renderWeather();
+  }
+  function renderWeather() {
+    const el = $('ntWeather'); if (!el) return;
+    if (!weatherEnabled() || !S.weather) { el.hidden = true; clear(el); return; }
+    const w = S.weather;
+    const sp = settings().startPage || {};
+    const city = sp.weatherCity || '';
+    const unit = w.unit === 'fahrenheit' ? '°F' : '°C';
+    const info = weatherInfo(w.code);
+    const cond = t(info.key);
+    const feels = w.feels !== undefined ? t('newtab.feelsLike', { temp: `${Math.round(Number(w.feels))}${unit}` }) : '';
+    el.hidden = false;
+    el.title = feels ? `${t('newtab.weatherHint')} · ${feels}` : t('newtab.weatherHint');
+    clear(el);
+    el.appendChild(icon(info.icon, 34));
+    el.appendChild(h('span', { class: 'wt', text: `${Math.round(Number(w.temp))}${unit}` }));
+    el.appendChild(h('span', { class: 'wcol' },
+      h('span', { class: 'wx', text: cond }),
+      city ? h('span', { class: 'wc', text: city }) : null
+    ));
+  }
+
+  // ── Brand hero: crimson eclipse (dark occulting disc) + shared vector PELIX wordmark ──
+  function renderBanner() {
+    const st = S.state; const host = clear($('ntBanner')); if (!st || !host) return;
+    const deco = { 'aria-hidden': 'true' };
+    const eclipse = h('div', { class: 'nt-eclipse', id: 'ntEye', ...deco },
+      h('span', { class: 'nt-ecl-rays', ...deco }),
+      h('span', { class: 'nt-ecl-ring r1', ...deco }),
+      h('span', { class: 'nt-ecl-ring r2', ...deco }),
+      h('span', { class: 'nt-ecl-orbit', ...deco }, h('i')),
+      h('span', { class: 'nt-ecl-disc', ...deco })
+    );
+    host.appendChild(h('div', { class: 'nt-banner-art', ...deco }, eclipse));
+    host.appendChild(h('div', { class: 'nt-banner-txt' },
+      h('h1', { class: 'nt-banner-title', text: 'PELIX' }),
+      h('div', { class: 'nt-wordmark', id: 'ntWordmark', html: window.PGBrand ? window.PGBrand.markup({ delay: 80 }) : '' })
+    ));
+    if (st.app && st.app.version) host.appendChild(h('span', { class: 'nt-banner-ver', text: `v${st.app.version}` }));
+    bindEyeTracking();
+  }
+
+  // ── Search & engines ──────────────────────────────────────────
+  function renderEngines() {
+    const st = S.state; if (!st) return;
+    const engines = st.engines || [];
+    const btnEl = $('ntEngSel'), menu = $('ntEngMenu');
+    if (!btnEl || !menu) return;
+    if (!S.engineTouched || !engines.some((e) => e.id === S.engine)) {
+      const wanted = (st.settings.search && st.settings.search.engine) || 'google';
+      S.engine = engines.some((e) => e.id === wanted) ? wanted : (engines[0] ? engines[0].id : '');
+    }
+    const cur = engines.find((e) => e.id === S.engine) || engines[0] || null;
+    clear(btnEl);
+    btnEl.appendChild(h('span', { class: 'nt-engsel-ic' }, icon('search', 17)));
+    btnEl.appendChild(h('span', { class: 'nt-engsel-name', text: cur ? cur.name : t('newtab.noEngine') }));
+    btnEl.appendChild(icon('chevronDown', 12));
+    btnEl.disabled = !engines.length;
+    btnEl.title = cur ? t('newtab.engineHint', { name: cur.name }) : t('newtab.noEngine');
+    btnEl.setAttribute('aria-label', btnEl.title);
+    btnEl.setAttribute('aria-expanded', S.engineMenuOpen ? 'true' : 'false');
+    const q = $('ntQuery');
+    if (q) q.placeholder = cur ? t('newtab.searchIn', { name: cur.name }) : t('newtab.searchPlaceholder');
+    menu.hidden = !S.engineMenuOpen || !engines.length;
+    clear(menu);
+    if (menu.hidden) return;
+    for (const e of engines) {
+      const active = e.id === S.engine;
+      menu.appendChild(h('button', {
+        class: `nt-engopt${active ? ' active' : ''}`, type: 'button', role: 'option', 'aria-selected': active ? 'true' : 'false',
+        onClick: () => { S.engine = e.id; S.engineTouched = true; S.engineMenuOpen = false; renderEngines(); focusSearch(); }
+      }, h('span', { text: e.name }), active ? icon('check', 13) : null));
+    }
+  }
+  async function submitSearch(e) {
+    if (e) e.preventDefault();
+    const input = $('ntQuery');
+    const q = String(input.value || '').trim();
+    if (!q) { input.focus(); return; }
+    const engines = (S.state && S.state.engines) || [];
+    const eng = engines.find((x) => x.id === S.engine) || engines[0];
+    if (!eng || !eng.template) { toast(t('newtab.noEngine'), 'error'); return; }
+    const url = String(eng.template).replace('%s', encodeURIComponent(q));
+    const r = await PG.go(url);
+    if (!r || !r.ok) toastFail(r);
+  }
+
+  // ── Tiles ─────────────────────────────────────────────────────
+  function normalizeTileUrl(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^pelix:\/\/[a-z-]+\/?(?:[?#].*)?$/i.test(s)) {
+      try { return new URL(s).toString(); } catch (_) { return ''; }
+    }
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      if (!u.hostname || !u.hostname.includes('.')) return '';
+      return u.toString();
+    } catch (_) { return ''; }
+  }
+  function tileList() {
+    const st = S.state;
+    const list = st && st.settings.startPage && st.settings.startPage.tiles;
+    return Array.isArray(list)
+      ? list.filter((x) => x && typeof x === 'object' && x.url).map((x) => ({ id: x.id || PG.uid('tile'), title: String(x.title || ''), url: String(x.url), icon: x.icon || '', size: x.size === 'l' ? 'l' : 'm' }))
+      : [];
+  }
+  async function saveTiles(tiles) {
+    const r = await PG.setting('startPage.tiles', tiles);
+    if (!r || !r.ok) toastFail(r);
+  }
+  function brandKeyFor(url) {
+    let host = '';
+    try { host = new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; }
+    for (const [re, key] of BRAND_HOSTS) if (re.test(host)) return key;
+    return '';
+  }
+  function tileIconNode(tile) {
+    const key = brandKeyFor(tile.url);
+    if (key && BRAND_SVG[key]) return h('span', { class: `nt-tile-ic nt-ti-${key}`, html: BRAND_SVG[key] });
+    const letter = (tile.title || '?').trim().charAt(0).toUpperCase() || '?';
+    return h('span', { class: 'nt-tile-ic nt-ti-letter', text: letter });
+  }
+  function renderTiles() {
+    const st = S.state; if (!st) return;
+    const host = clear($('ntTiles'));
+    const sp = st.settings.startPage || {};
+    const cols = Math.max(3, Math.min(8, Number(sp.columns) || 6));
+    setVar(host, '--cols', String(cols));
+    const tiles = tileList();
+    tiles.forEach((tile, idx) => {
+      const el = h('div', {
+        class: `nt-tile nt-cut${tile.size === 'l' ? ' size-l' : ''}`, draggable: 'true', title: `${tile.title}\n${tile.url}`,
+        role: 'link', tabindex: '0',
+        onClick: () => { PG.go(tile.url); },
+        onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); PG.go(tile.url); } }
+      },
+        tileIconNode(tile),
+        h('span', { class: 'nt-tile-t', text: tile.title || tile.url }),
+        h('span', { class: 'nt-tile-ops' },
+          h('button', { class: 'nt-tile-op', type: 'button', title: t('newtab.tileEdit'), 'data-op': 'edit', onClick: (e) => { e.preventDefault(); e.stopPropagation(); editTile(idx); } }, icon('edit', 12)),
+          h('button', { class: 'nt-tile-op', type: 'button', title: t('newtab.tileResize'), 'data-op': 'resize', onClick: (e) => { e.preventDefault(); e.stopPropagation(); resizeTile(idx); } }, icon('maximize', 12)),
+          h('button', { class: 'nt-tile-op del', type: 'button', title: t('newtab.tileRemove'), 'data-op': 'del', onClick: (e) => { e.preventDefault(); e.stopPropagation(); removeTile(idx); } }, icon('x', 12))
+        )
+      );
+      setVar(el, '--i', String(idx));
+      el.addEventListener('dragstart', (e) => { S.dragIdx = idx; el.classList.add('dragging'); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(idx)); } catch (_) {} });
+      el.addEventListener('dragend', () => { S.dragIdx = -1; document.querySelectorAll('.nt-tile.drag-over').forEach((n) => n.classList.remove('drag-over')); el.classList.remove('dragging'); });
+      el.addEventListener('dragover', (e) => { e.preventDefault(); if (S.dragIdx >= 0 && S.dragIdx !== idx) el.classList.add('drag-over'); });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', async (e) => {
+        e.preventDefault(); el.classList.remove('drag-over');
+        const from = S.dragIdx;
+        if (from < 0 || from === idx) return;
+        const arr = tileList();
+        const [moved] = arr.splice(from, 1);
+        arr.splice(idx, 0, moved);
+        S.dragIdx = -1;
+        await saveTiles(arr);
+      });
+      host.appendChild(el);
+    });
+    const addBtn = h('button', { class: 'nt-tile nt-tile-add nt-cut', type: 'button', title: t('newtab.tileAdd'), onClick: addTile },
+      h('span', { class: 'nt-tile-ic' }, icon('plus', 20)),
+      h('span', { class: 'nt-tile-t', text: t('newtab.tileAdd') })
+    );
+    setVar(addBtn, '--i', String(tiles.length));
+    host.appendChild(addBtn);
+  }
+  async function addTile() {
+    const res = await promptForm({
+      title: t('newtab.tileAdd'), submitLabel: t('newtab.tileSave'),
+      fields: [
+        { name: 'title', label: t('newtab.tileTitle'), placeholder: t('newtab.tileTitlePlaceholder'), maxLength: 60 },
+        { name: 'url', label: t('newtab.tileUrl'), placeholder: 'https://example.com/' }
+      ]
+    });
+    if (!res) return;
+    const url = normalizeTileUrl(res.url);
+    if (!url) { toast(t('newtab.tileInvalidUrl'), 'error'); return; }
+    let title = String(res.title || '').trim();
+    if (!title) { try { title = new URL(url).hostname.replace(/^www\./, ''); } catch (_) { title = url; } }
+    const arr = tileList();
+    if (arr.length >= 40) { toast(t('newtab.tileLimit'), 'error'); return; }
+    arr.push({ id: PG.uid('tile'), title: title.slice(0, 60), url, icon: '', size: 'm' });
+    await saveTiles(arr);
+  }
+  async function editTile(idx) {
+    const arr = tileList();
+    const cur = arr[idx]; if (!cur) return;
+    const res = await promptForm({
+      title: t('newtab.tileEdit'), submitLabel: t('newtab.tileSave'),
+      fields: [
+        { name: 'title', label: t('newtab.tileTitle'), value: cur.title, maxLength: 60 },
+        { name: 'url', label: t('newtab.tileUrl'), value: cur.url }
+      ]
+    });
+    if (!res) return;
+    const url = normalizeTileUrl(res.url);
+    if (!url) { toast(t('newtab.tileInvalidUrl'), 'error'); return; }
+    cur.title = String(res.title || '').trim().slice(0, 60) || cur.title;
+    cur.url = url;
+    await saveTiles(arr);
+  }
+  async function resizeTile(idx) {
+    const arr = tileList();
+    if (!arr[idx]) return;
+    arr[idx].size = arr[idx].size === 'l' ? 'm' : 'l';
+    await saveTiles(arr);
+  }
+  async function removeTile(idx) {
+    const arr = tileList();
+    const cur = arr[idx]; if (!cur) return;
+    const ok = await PG.confirmDialog({ title: t('newtab.tileRemove'), message: t('newtab.tileRemoveConfirm', { title: cur.title || cur.url }), confirmLabel: t('newtab.tileRemove'), danger: true });
+    if (!ok) return;
+    arr.splice(idx, 1);
+    await saveTiles(arr);
+  }
+
+  // ── Monitor widget (live system metrics, helper runs only while subscribed) ──
+  function pushHist(key, v) {
+    const a = S.hist[key];
+    a.push(clampPct(v));
+    while (a.length > MON_MAX) a.shift();
+  }
+  async function startMonitor() {
+    if (S.monSub) return;
+    S.monSub = true;
+    try { await call('monitor.subscribe'); } catch (_) {}
+    if (S.monSub) pollMonitor();
+    if (!S.monTimer) S.monTimer = setInterval(pollMonitor, 1500);
+  }
+  function stopMonitor() {
+    if (S.monTimer) { clearInterval(S.monTimer); S.monTimer = null; }
+    if (S.monSub) { S.monSub = false; try { call('monitor.unsubscribe'); } catch (_) {} }
+  }
+  async function pollMonitor() {
+    if (!S.monSub || S.monPolling || document.hidden) return;
+    S.monPolling = true;
+    try {
+      const r = await call('monitor.sample');
+      if (r && r.ok && r.sample) {
+        S.sample = r.sample;
+        const sys = r.sample.system;
+        if (sys) { pushHist('cpu', sys.cpuPercent); pushHist('ram', sys.ramPercent); }
+        renderMonitor();
+      }
+    } finally { S.monPolling = false; }
+  }
+  function syncMonitor() {
+    if (modules().monitor) { startMonitor(); } else { stopMonitor(); S.sample = null; }
+    renderMonitor();
+  }
+  function drawMonChart(cv) {
+    if (!cv) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(80, cv.clientWidth || 200), hgt = Math.max(44, cv.clientHeight || 56);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr); }
+    const ctx = cv.getContext('2d'); if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, hgt);
+    const css = (name, fb) => { try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb; } catch (_) { return fb; } };
+    const c1 = css('--accent', '#ff2a3d'), c2 = css('--accent2', '#ff6372');
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i++) { const y = Math.round((hgt * i) / 4) + 0.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    const pad = 5;
+    const px = (count, i) => pad + ((MON_MAX - count + i) / (MON_MAX - 1)) * (w - pad * 2);
+    const py = (v) => hgt - pad - clampPct(v) / 100 * (hgt - pad * 2);
+    const line = (arr, color, fill) => {
+      if (!arr.length) return;
+      ctx.beginPath();
+      arr.forEach((v, i) => { const x = arr.length === 1 ? w - pad : px(arr.length, i), y = py(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
+      if (fill) {
+        ctx.lineTo(arr.length === 1 ? w - pad : px(arr.length, arr.length - 1), hgt - pad);
+        ctx.lineTo(arr.length === 1 ? w - pad : px(arr.length, 0), hgt - pad);
+        ctx.closePath(); ctx.fillStyle = PG.hexToRgba(color, 0.16); ctx.fill();
+      }
+    };
+    line(S.hist.ram, c2, false);
+    line(S.hist.cpu, c1, true);
+  }
+  function ringEl(labelKey, value, pct, color, title) {
+    const dial = h('div', { class: 'nt-ring-dial' }, h('b', { class: 'nt-met-val', text: value }));
+    setVar(dial, '--p', clampPct(pct).toFixed(1));
+    setVar(dial, '--rc', color);
+    return h('div', { class: 'nt-ring', title: title || '' }, dial, h('span', { class: 'nt-ring-lbl', text: t(labelKey) }));
+  }
+  function renderMonitor() {
+    const host = $('ntWMon'); if (!host) return;
+    // Skip identical rebuilds (state broadcasts for unrelated widgets used to redraw rings/chart every time).
+    const monKey = JSON.stringify([PG.lang, !!modules().monitor, S.sample || null]);
+    if (monKey === S.monSig && host.firstChild) return;
+    S.monSig = monKey;
+    clear(host);
+    host.appendChild(h('div', { class: 'nt-w-head' },
+      h('span', { class: 'nt-w-title' }, icon('activity', 16), h('span', { text: t('monitor.title') })),
+      h('a', { class: 'nt-w-link', href: 'pelix://monitor/', title: t('monitor.title'), onClick: (e) => { e.preventDefault(); PG.go('pelix://monitor/'); } },
+        h('span', { text: t('newtab.details') }), icon('chevronRight', 12))
+    ));
+    if (!modules().monitor) {
+      host.appendChild(h('div', { class: 'nt-w-off' },
+        h('div', { class: 'nt-w-off-txt' }, h('b', { text: t('monitor.moduleOff') }), h('span', { text: t('monitor.moduleOffDesc') })),
+        btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
+      ));
+      return;
+    }
+    const smp = S.sample || {};
+    const sys = smp.system || null;
+    const body = h('div', { class: 'nt-mon' });
+    const chart = () => {
+      const cv = h('canvas', { class: 'nt-mon-chart', id: 'ntMonChart', 'aria-hidden': 'true' });
+      requestAnimationFrame(() => drawMonChart(cv));
+      return cv;
+    };
+    if (!sys) {
+      body.appendChild(h('div', { class: 'nt-rings' },
+        ringEl('newtab.ringCpu', '—', 0, '#ff3348', t('newtab.monCpu')),
+        ringEl('newtab.ringRam', '—', 0, '#ff3f68', t('newtab.monRam')),
+        ringEl('newtab.ringGpu', '—', 0, '#ff6a4d', t('newtab.monGpu'))
+      ));
+      const note = smp.error === 'helper_missing' ? t('monitor.helperMissing') : (smp.error ? t('monitor.helperError', { error: smp.error }) : t('hud.waiting'));
+      body.appendChild(h('div', { class: `nt-mon-note${smp.error ? ' err' : ''}`, text: note }));
+      host.appendChild(body);
+      return;
+    }
+    const br = smp.browser || {};
+    const brCpu = clampPct(br.cpuPercent);
+    const cpu = clampPct(sys.cpuPercent);
+    const ram = clampPct(sys.ramPercent);
+    const ramUsed = Number(sys.ramUsedMb) || 0, ramTotal = Number(sys.ramTotalMb) || 0;
+    const gpu = smp.gpu || sys.gpu || null;
+    let gpuTxt = '—', gpuP = 0, gpuTitle = t('newtab.monGpu');
+    if (gpu && gpu.name) {
+      const parts = [gpu.name];
+      if (gpu.tempC !== null && gpu.tempC !== undefined && Number(gpu.tempC) > 0) parts.push(`${Math.round(Number(gpu.tempC))}°C`);
+      if (gpu.memUsedMb !== null && gpu.memUsedMb !== undefined && gpu.memTotalMb) parts.push(`${Math.round(Number(gpu.memUsedMb))} / ${Math.round(Number(gpu.memTotalMb))} ${t('hud.mb')}`);
+      gpuTitle = parts.join(' · ');
+      if (gpu.utilPercent !== null && gpu.utilPercent !== undefined) { gpuP = clampPct(gpu.utilPercent); gpuTxt = `${Math.round(Number(gpu.utilPercent))}%`; }
+      else gpuTxt = t('monitor.na');
+    } else {
+      gpuTitle = t('hud.gpuUnavailable');
+    }
+    const ramTitle = ramTotal > 0 ? `${PG.formatBytes(ramUsed * 1048576)} / ${PG.formatBytes(ramTotal * 1048576)}` : t('newtab.monRam');
+    body.appendChild(h('div', { class: 'nt-rings' },
+      ringEl('newtab.ringCpu', `${Math.round(cpu)}%`, cpu, '#ff3348', `${t('newtab.monCpu')} · ${t('monitor.browserCpu')}: ${Math.round(brCpu)}%`),
+      ringEl('newtab.ringRam', `${Math.round(ram)}%`, ram, '#ff3f68', `${t('newtab.monRam')} · ${ramTitle}`),
+      ringEl('newtab.ringGpu', gpuTxt, gpuP, '#ff6a4d', gpuTitle)
+    ));
+    const rx = Number(sys.netRxBps) || 0, tx = Number(sys.netTxBps) || 0;
+    body.appendChild(h('div', { class: 'nt-net' },
+      h('div', { class: 'nt-net-col' },
+        h('span', { class: 'nt-net-it up', title: t('newtab.netUp') }, h('span', { class: 'ar', text: '↑' }), h('span', { text: PG.formatSpeed(tx) })),
+        h('span', { class: 'nt-net-it down', title: t('newtab.netDown') }, h('span', { class: 'ar', text: '↓' }), h('span', { text: PG.formatSpeed(rx) }))
+      ),
+      chart()
+    ));
+    host.appendChild(body);
+  }
+
+  // ── Game mode widget ──────────────────────────────────────────
+  async function gameCmd(method, payload) {
+    const r = await call(method, payload);
+    if (!r || !r.ok) toastFail(r);
+    const gs = await call('game.state');
+    if (gs && gs.ok && gs.state) { S.game = gs.state; if (S.state) S.state.game = gs.state; renderGame(); }
+  }
+  function renderGame() {
+    const host = $('ntWGame'); if (!host) return;
+    clear(host);
+    const g = S.game || (S.state && S.state.game) || null;
+    const on = !!(g && g.enabled);
+    const active = !!(on && g.active);
+    const head = h('div', { class: 'nt-w-head' },
+      h('span', { class: 'nt-w-title' }, icon('game', 16), h('span', { text: t('game.title') }))
+    );
+    if (on) {
+      head.appendChild(h('button', {
+        class: `nt-switch${g.manual ? ' on' : ''}`, id: 'ntGameSwitch', type: 'button', role: 'switch',
+        'aria-checked': g.manual ? 'true' : 'false', title: g.manual ? t('game.turnOff') : t('game.turnOn'),
+        'aria-label': t('game.title'), onClick: () => gameCmd('game.setManual', { active: !g.manual })
+      }, h('i')));
+    }
+    host.appendChild(head);
+    if (!on) {
+      host.appendChild(h('div', { class: 'nt-w-off' },
+        h('div', { class: 'nt-w-off-txt', text: t('game.disabled') }),
+        btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
+      ));
+      return;
+    }
+    let status = '';
+    if (g.detected && g.detected.name) status = t('monitor.gameDetected', { name: g.detected.name });
+    else if (g.manual) status = t('monitor.gameManualOn');
+    else if (!g.autoDetect) status = t('monitor.gameAutoOff');
+    else status = g.watcherRunning ? t('game.watcherRunning') : t('game.watcherIdle');
+    host.appendChild(h('div', { class: 'nt-game-top' },
+      h('span', { class: `nt-w-pill${active ? ' on' : ''}` }, h('i'), h('span', { text: active ? t('monitor.gameActive') : t('monitor.gameInactive') })),
+      h('div', { class: 'nt-game-status', text: status })
+    ));
+    if (g.watcherError) host.appendChild(h('div', { class: 'nt-game-err', text: t('monitor.gameWatcherError', { error: g.watcherError }) }));
+    const target = g.manualProfile || g.boundProfile || g.defaultProfile || 'max';
+    const sel = h('select', { class: 'nt-select', title: t('game.profileLabel'), 'aria-label': t('game.profileLabel') },
+      ...PROFILES.map((id) => h('option', { value: id, selected: id === target, text: t(`perf.${id}`) }))
+    );
+    sel.value = PROFILES.includes(target) ? target : 'max';
+    sel.addEventListener('change', () => gameCmd('game.setManualProfile', { profileId: sel.value }));
+    host.appendChild(h('div', { class: 'nt-game-row' }, h('span', { class: 'nt-game-lbl', text: t('newtab.gameProfile') }), sel));
+  }
+
+  // ── Music widget (wide bottom player) ─────────────────────────
+  function svcName(id) { const key = `music.service.${id}`; const name = t(key); return name === key ? id : name; }
+  let volTimer = 0;
+  function paintVol(inp, v) {
+    if (!inp) return;
+    setVar(inp, '--v', `${clampPct(v)}%`);
+    const ic = inp.parentElement && inp.parentElement.querySelector('.nt-mu-vol-ic');
+    if (ic) { clear(ic); ic.appendChild(icon(Number(inp.value) > 0 ? 'volume' : 'volumeOff', 15)); }
+  }
+  function sendVolume(inp, immediate) {
+    if (!inp) return;
+    const v = Math.max(0, Math.min(1, Number(inp.value) / 100));
+    S.volBusyUntil = Date.now() + 700;
+    paintVol(inp, Number(inp.value));
+    if (volTimer) { clearTimeout(volTimer); volTimer = 0; }
+    const go = () => { volTimer = 0; musicCmd('volume', v); };
+    if (immediate) go(); else volTimer = setTimeout(go, 110);
+  }
+  function bindVol(inp, vol) {
+    if (!inp) return;
+    paintVol(inp, vol);
+    inp.addEventListener('input', () => sendVolume(inp, false));
+    inp.addEventListener('change', () => sendVolume(inp, true));
+  }
+  function syncMusicVolume() {
+    const inp = $('ntMuVol'); const st = S.state;
+    if (!inp || !st || !st.music) return;
+    // Never fight the user's hand while the slider is being dragged / while a throttled command is in flight.
+    if (Date.now() < (S.volBusyUntil || 0)) return;
+    const vol = st.music.volume === undefined ? 1 : Number(st.music.volume);
+    inp.value = String(Math.round(clampPct(vol * 100)));
+    paintVol(inp, Number(inp.value));
+  }
+  function strHash(s) { let x = 0; for (let i = 0; i < s.length; i++) x = (x * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${x}`; }
+  function musicCurPos(cur) {
+    if (!cur) return 0;
+    let pos = Math.max(0, Number(cur.position) || 0);
+    if (cur.playing) pos += Math.max(0, Date.now() - (Number(cur.updatedAt) || Date.now())) / 1000;
+    const dur = Number(cur.duration) || 0;
+    return dur > 0 ? Math.max(0, Math.min(dur, pos)) : pos;
+  }
+  function updateMusicProgress() {
+    const st = S.state; const cur = st && st.music && st.music.current;
+    const bar = $('ntMuBar'); if (!bar) return;
+    const posEl = $('ntMuPos'), durEl = $('ntMuDur'), prog = $('ntMuProg'), seek = $('ntMuSeek');
+    const dur = Number(cur && cur.duration) || 0;
+    if (!cur || !(dur > 0)) { if (prog) prog.hidden = true; return; }
+    const pos = musicCurPos(cur);
+    if (prog) prog.hidden = false;
+    const pct = (pos / dur) * 100;
+    bar.style.width = `${pct.toFixed(2)}%`;
+    if (posEl) posEl.textContent = PG.formatDuration(pos * 1000);
+    if (durEl) durEl.textContent = PG.formatDuration(dur * 1000);
+    if (seek) {
+      setVar(seek, '--p', `${pct.toFixed(2)}%`);
+      seek.setAttribute('aria-valuemax', String(Math.round(dur)));
+      seek.setAttribute('aria-valuenow', String(Math.round(pos)));
+      seek.setAttribute('aria-valuetext', `${PG.formatDuration(pos * 1000)} / ${PG.formatDuration(dur * 1000)}`);
+    }
+  }
+  function seekToRatio(ratio) {
+    const cur = S.state && S.state.music && S.state.music.current;
+    const dur = Number(cur && cur.duration) || 0;
+    if (!(dur > 0)) return;
+    const r = Math.max(0, Math.min(1, Number(ratio) || 0));
+    musicCmd('seek', Math.round(dur * r * 10) / 10);
+  }
+  async function musicCmd(action, value) {
+    const st = S.state;
+    const cur = st && st.music && st.music.current;
+    if (action === 'volume') {
+      // Volume is stored by the backend even without an open service tab; never optimistic, never blocking.
+      let rv = null;
+      try { rv = await call('music', { action: 'volume', value: Math.max(0, Math.min(1, Number(value) || 0)) }); } catch (_) { rv = null; }
+      if (!rv || !rv.ok) toast((rv && rv.error) || t('toast.actionFailed'), 'error');
+      return !!(rv && rv.ok);
+    }
+    if (action === 'playpause') {
+      if (S.muBusy) return false;
+      S.muBusy = true;
+      if (!cur) renderMusic(false); // shows the "starting…" state while the service tab is opening
+    }
+    const prevPlaying = cur ? !!cur.playing : false, prevPos = cur ? musicCurPos(cur) : 0;
+    // Optimistic UI: react on the same frame as the click; the state broadcast + post-command probe confirm it.
+    if (action === 'playpause' && cur) {
+      cur.playing = !prevPlaying; cur.updatedAt = Date.now(); cur.position = prevPos;
+      renderMusic(false);
+    } else if (action === 'seek' && cur) {
+      cur.position = Math.max(0, Number(value) || 0); cur.updatedAt = Date.now();
+      updateMusicProgress();
+    }
+    let r = null;
+    try {
+      r = await call('music', action === 'seek' ? { action, value } : { action });
+    } catch (_) { r = null; }
+    if (action === 'playpause') S.muBusy = false;
+    if (!r || !r.ok) {
+      if (action === 'playpause' && cur) { cur.playing = prevPlaying; cur.position = prevPos; cur.updatedAt = Date.now(); }
+      else if (action === 'seek' && cur) { cur.position = prevPos; cur.updatedAt = Date.now(); updateMusicProgress(); }
+      if (action === 'playpause') renderMusic(false);
+      toast((r && r.error) || t('toast.actionFailed'), 'error');
+      return false;
+    }
+    if (action === 'playpause') renderMusic(false);
+    return true;
+  }
+  function musicVolEl(vol) {
+    return h('div', { class: 'nt-mu-vol' },
+      h('span', { class: 'nt-mu-vol-ic' }, icon(vol > 0 ? 'volume' : 'volumeOff', 15)),
+      h('input', { id: 'ntMuVol', type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(vol)), title: t('music.volume'), 'aria-label': t('music.volume') })
+    );
+  }
+  function musicServices(m) {
+    const svcs = Array.isArray(m.services) ? m.services : [];
+    if (!svcs.length) return null;
+    const list = h('div', { class: 'nt-mu-services' });
+    for (const sv of svcs) {
+      const nm = svcName(sv.id);
+      list.appendChild(h('button', { class: 'nt-mu-svc', type: 'button', title: t('newtab.openService', { name: nm }), onClick: () => { PG.go(sv.url, true); } },
+        h('i', { class: `nt-mu-svc-dot svc-${sv.id}` }), h('span', { text: nm })));
+    }
+    return list;
+  }
+  function renderMusic(force) {
+    const host = $('ntWMusic'); if (!host) return;
+    const st = S.state;
+    const m = (st && st.music) || { enabled: false, current: null, last: null, volume: 1, services: [] };
+    const cur = m.current || null;
+    const last = !cur && m.last ? m.last : null;
+    const sig = JSON.stringify([
+      PG.lang, m.enabled !== false, (m.services || []).map((s) => s.id),
+      cur ? [cur.tabId, cur.title, cur.artist, cur.album, cur.service, !!cur.playing, cur.canNext !== false, cur.canPrev !== false, strHash(cur.artwork || ''), Number(cur.duration) > 0] : null,
+      last ? [last.service, last.title, last.artist, strHash(last.artwork || '')] : null,
+      cur ? null : !!S.muBusy
+    ]);
+    if (!force && sig === S.muSig && host.firstChild) { updateMusicProgress(); syncMusicVolume(); return; }
+    S.muSig = sig;
+    clear(host);
+    if (m.enabled === false) {
+      host.appendChild(h('div', { class: 'nt-w-head' },
+        h('span', { class: 'nt-w-title' }, icon('music', 16), h('span', { text: t('toolbar.music') }))
+      ));
+      host.appendChild(h('div', { class: 'nt-w-off' },
+        h('div', { class: 'nt-w-off-txt', text: t('newtab.musicOff') }),
+        btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
+      ));
+      return;
+    }
+    const vol = clampPct((m.volume === undefined ? 1 : Number(m.volume)) * 100);
+    if (!cur) {
+      const svcs = musicServices(m);
+      if (last) {
+        // The service tab was closed (or PELIX restarted): offer one click to reopen it and resume the track.
+        const svc = last.service ? svcName(last.service) : '';
+        const title = last.title || t('music.unknownTitle');
+        const sub = last.artist || last.album || '';
+        const busy = !!S.muBusy;
+        const art = h('div', { class: 'nt-mu-art' },
+          last.artwork && /^data:image\//i.test(last.artwork) ? h('img', { src: last.artwork, alt: '', draggable: 'false' }) : icon('music', 24));
+        const resume = () => { musicCmd('playpause'); };
+        host.appendChild(h('div', { class: `nt-mu-empty nt-mu-restore${busy ? ' busy' : ''}` },
+          h('button', { class: 'nt-mu-meta nt-mu-last', type: 'button', title: t('music.resumeHint', { name: svc }), disabled: busy, onClick: resume },
+            art,
+            h('span', { class: 'nt-mu-empty-txt' },
+              h('span', { class: 'nt-mu-empty-t' }, h('span', { class: 'nt-mu-kicker', text: svc ? `${t('toolbar.music')} · ${svc}` : t('toolbar.music') })),
+              h('span', { class: 'nt-mu-title', text: title }),
+              sub ? h('span', { class: 'nt-mu-artist', text: sub }) : null
+            )
+          ),
+          h('button', { class: 'nt-mu-resume-btn', type: 'button', disabled: busy, title: t('music.resumeHint', { name: svc }), onClick: resume },
+            busy ? h('i', { class: 'nt-mu-spin', 'aria-hidden': 'true' }) : icon('play', 15),
+            h('span', { text: busy ? t('music.starting') : t('music.continue') })
+          ),
+          musicVolEl(vol),
+          svcs
+        ));
+        bindVol($('ntMuVol'), vol);
+        return;
+      }
+      const kids = [
+        h('span', { class: 'nt-mu-art' }, icon('music', 24)),
+        h('div', { class: 'nt-mu-empty-txt' },
+          h('div', { class: 'nt-mu-empty-t' },
+            h('span', { class: 'nt-mu-kicker', text: t('toolbar.music') }),
+            h('span', { text: t('music.nothingPlaying') })
+          ),
+          h('div', { class: 'nt-mu-empty-h', text: t('music.nothingPlayingHint') })
+        )
+      ];
+      if (svcs) kids.push(svcs);
+      host.appendChild(h('div', { class: 'nt-mu-empty' }, kids));
+      return;
+    }
+    const serv = cur.service ? svcName(cur.service) : '';
+    const title = cur.title || t('music.unknownTitle');
+    const sub = cur.artist || cur.album || '';
+    const art = h('div', { class: 'nt-mu-art' },
+      cur.artwork && /^data:image\//i.test(cur.artwork) ? h('img', { src: cur.artwork, alt: '', draggable: 'false' }) : icon('music', 26),
+      h('span', { class: 'nt-mu-eq', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'))
+    );
+    const meta = h('button', { class: 'nt-mu-meta', type: 'button', title: t('music.goToTab'), onClick: () => { PG.action('musicFocus'); } },
+      h('span', { class: 'nt-mu-title', text: title }),
+      sub ? h('span', { class: 'nt-mu-artist', text: sub }) : null,
+      serv ? h('span', { class: 'nt-mu-service', text: serv }) : null
+    );
+    const hasDur = Number(cur.duration) > 0;
+    const seek = h('div', {
+      class: 'nt-prog-bar', id: 'ntMuSeek', role: 'slider', tabindex: '0',
+      title: t('music.seek'), 'aria-label': t('music.seek'), 'aria-valuemin': '0', 'aria-valuemax': String(Math.round(Number(cur.duration) || 0)), 'aria-valuenow': '0',
+      onClick: (e) => { const b = seek.getBoundingClientRect(); if (b.width > 0) seekToRatio((e.clientX - b.left) / b.width); },
+      onKeydown: (e) => {
+        const dur = Number(cur.duration) || 0; if (!(dur > 0)) return;
+        let target = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') target = musicCurPos(cur) + 5;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') target = musicCurPos(cur) - 5;
+        else if (e.key === 'Home') target = 0;
+        else if (e.key === 'End') target = dur - 0.2;
+        if (target === null) return;
+        e.preventDefault();
+        musicCmd('seek', Math.max(0, Math.min(dur, target)));
+      }
+    }, h('i', { id: 'ntMuBar', style: { width: '0%' } }));
+    const prog = h('div', { class: 'nt-prog', id: 'ntMuProg', hidden: !hasDur },
+      h('span', { id: 'ntMuPos', text: '0:00' }),
+      seek,
+      h('span', { id: 'ntMuDur', text: hasDur ? PG.formatDuration(cur.duration * 1000) : '' })
+    );
+    const playLabel = cur.playing ? t('music.pause') : t('music.play');
+    const ctrls = h('div', { class: 'nt-mu-ctrls' },
+      h('button', { class: 'nt-mu-btn', id: 'ntMuPrev', type: 'button', title: t('music.prev'), 'aria-label': t('music.prev'), disabled: cur.canPrev === false, onClick: () => musicCmd('prev') }, icon('prev', 15)),
+      h('button', { class: 'nt-mu-btn play', id: 'ntMuPlay', type: 'button', title: playLabel, 'aria-label': playLabel, 'aria-pressed': cur.playing ? 'true' : 'false', onClick: () => musicCmd('playpause') }, icon(cur.playing ? 'pause' : 'play', 17)),
+      h('button', { class: 'nt-mu-btn', id: 'ntMuNext', type: 'button', title: t('music.next'), 'aria-label': t('music.next'), disabled: cur.canNext === false, onClick: () => musicCmd('next') }, icon('next', 15))
+    );
+    host.appendChild(h('div', { class: `nt-mu-row${cur.playing ? ' playing' : ''}` }, art, meta, ctrls, prog, musicVolEl(vol)));
+    bindVol($('ntMuVol'), vol);
+    updateMusicProgress();
+  }
+
+  // ── Lifecycle ─────────────────────────────────────────────────
+  function applyTexts() {
+    const q = $('ntQuery');
+    if (q) q.setAttribute('aria-label', t('newtab.searchPlaceholder'));
+    const go = $('ntGo');
+    if (go) { go.title = t('newtab.searchGo'); go.setAttribute('aria-label', t('newtab.searchGo')); }
+    const mus = $('ntWMusic');
+    if (mus) mus.setAttribute('aria-label', t('toolbar.music'));
+    document.title = `${t('newtab.pageTitle')} — PELIX`;
+  }
+  // ── Selective state updates ───────────────────────────────────
+  // State broadcasts arrive for many reasons (music poller, tab changes, settings). Rebuilding the whole
+  // page on each one restarted CSS animations, dropped hover state and closed nothing — so each section
+  // is rebuilt only when its own inputs changed; the music widget updates its clock/extrapolated bar in place.
+  const SIGS = { nav: '', top: '', hero: '', banner: '', engines: '', tiles: '', game: '' };
+  function sectionSigs(st) {
+    const sp = (st.settings && st.settings.startPage) || {};
+    const mods = (st.settings && st.settings.modules) || {};
+    const nlay = NM.normalize((st.settings && st.settings.layout) || {});
+    return {
+      nav: JSON.stringify([PG.lang, nlay.main, nlay.foot, nlay.sizes, nlay.size]),
+      top: JSON.stringify([PG.lang, st.workspaces || null, st.profile || null, !!(st.app && st.app.isPrivate), sp.showWorkspaces !== false]),
+      hero: JSON.stringify([PG.lang, sp.showClock !== false, sp.showDate !== false, sp.showWeather !== false, !!mods.weather]),
+      banner: JSON.stringify([PG.lang, (st.app && st.app.version) || '']),
+      engines: JSON.stringify([PG.lang, st.engines || null]),
+      tiles: JSON.stringify([PG.lang, sp.tiles || null, sp.columns || null]),
+      game: JSON.stringify([PG.lang, S.game || null])
+    };
+  }
+  function renderSection(key, st) {
+    switch (key) {
+      case 'nav': renderNav(); break;
+      case 'top': renderTop(); break;
+      case 'hero': renderHero(); break;
+      case 'banner': renderBanner(); break;
+      case 'engines': renderEngines(); break;
+      case 'tiles': if (S.dragIdx < 0) renderTiles(); break;
+      case 'game': renderGame(); break;
+      default: break;
+    }
+  }
+  function resetSigs() { for (const k of Object.keys(SIGS)) SIGS[k] = ''; S.monSig = ''; }
+  function renderAll() {
+    if (!S.state) return;
+    applyTexts();
+    applyBg();
+    applyBlockVisibility();
+    const sigs = sectionSigs(S.state);
+    for (const k of Object.keys(sigs)) { SIGS[k] = sigs[k]; renderSection(k, S.state); }
+    syncMonitor();
+    renderMusic(true);
+  }
+  function onState(st) {
+    const prev = S.state;
+    S.state = st;
+    if (st.game) S.game = st.game;
+    if (window.PGSounds) window.PGSounds.configure(st.settings, st.game);
+    if (!prev) {
+      renderAll();
+      if (weatherEnabled()) { if (!S.weather) loadWeather(false); } else { S.weather = null; renderWeather(); }
+      return;
+    }
+    applyTexts();
+    applyBg();
+    applyBlockVisibility();
+    const sigs = sectionSigs(st);
+    for (const k of Object.keys(sigs)) {
+      if (sigs[k] === SIGS[k]) continue;
+      SIGS[k] = sigs[k];
+      renderSection(k, st);
+    }
+    syncMonitor();
+    renderMusic(false);
+    if (weatherEnabled()) { if (!S.weather) loadWeather(false); } else if (S.weather) { S.weather = null; renderWeather(); }
+  }
+  function onLang() {
+    S.engineMenuOpen = false; S.menuOpen = false;
+    S.muSig = '';
+    resetSigs();
+    renderAll();
+  }
+
+  (async function main() {
+    const st = await PG.init({ active: 'newtab', titleKey: 'newtab.pageTitle', header: false });
+    if (!st) return;
+    S.state = st;
+    S.game = st.game || null;
+    if (window.PGSounds) window.PGSounds.configure(st.settings, st.game);
+    if (!PG.lang) PG.lang = 'ru';
+    fillIcons(document);
+    $('ntSearch').addEventListener('submit', submitSearch);
+    $('ntEngSel').addEventListener('click', () => { S.engineMenuOpen = !S.engineMenuOpen; renderEngines(); });
+    PG.onEvent((msg) => { if (msg && msg.type === 'newtab-edit') setNtEdit(msg.on !== false); });
+    bindNtDnD();
+    // Rail edit mode: × / resize grip / edit bar actions and item selection are resolved here before page handlers.
+    document.addEventListener('click', (e) => {
+      const tgt = e.target;
+      if (!tgt || !tgt.closest) return;
+      const nteEl = tgt.closest('[data-nte]');
+      if (nteEl) { e.preventDefault(); e.stopPropagation(); ntEditAction(nteEl.getAttribute('data-nte'), nteEl); return; }
+      if (S.ntEdit) {
+        const host = tgt.closest('#ntNav [data-nt-id]');
+        if (host) {
+          e.preventDefault(); e.stopPropagation();
+          const id = host.getAttribute('data-nt-id');
+          S.ntSel = S.ntSel === id ? '' : id;
+          renderNav(); renderNtEditBar(); return;
+        }
+        if (tgt.closest('#ntNav')) { e.preventDefault(); e.stopPropagation(); }
+      }
+    }, true);
+    // Interface sounds on new-tab controls (buttons, tiles, music chips); links handled by the browser chrome keep quiet.
+    document.addEventListener('click', (e) => {
+      const snd = window.PGSounds; if (!snd || !e.target || !e.target.closest) return;
+      const el = e.target.closest('button, [role="button"], .nt-tile, .nt-music-chip');
+      if (!el || el.disabled) return;
+      snd.play('click');
+    });
+    document.addEventListener('change', (e) => {
+      const t = e.target; const snd = window.PGSounds;
+      if (!snd || !t || t.tagName !== 'INPUT' || t.type !== 'checkbox') return;
+      snd.play(t.checked ? 'toggleOn' : 'toggleOff');
+    });
+    document.addEventListener('mousedown', (e) => {
+      const tgt = e.target;
+      const inEl = (sel) => !!(tgt && tgt.closest && tgt.closest(sel));
+      if (S.menuOpen && !inEl('#ntMoreMenu') && !inEl('#ntNavMore')) closeMenu();
+      if (S.engineMenuOpen && !inEl('#ntEngMenu') && !inEl('#ntEngSel')) { S.engineMenuOpen = false; renderEngines(); }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (S.ntEdit) { e.preventDefault(); setNtEdit(false); return; }
+        if (S.menuOpen) closeMenu();
+        if (S.engineMenuOpen) { S.engineMenuOpen = false; renderEngines(); }
+        return;
+      }
+      if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const ae = document.activeElement;
+        const tag = ae && ae.tagName ? ae.tagName.toLowerCase() : '';
+        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !(ae && ae.isContentEditable)) { e.preventDefault(); focusSearch(); }
+      }
+    });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollMonitor(); if (S.state) applyBg(); });
+    window.addEventListener('pagehide', () => { stopMonitor(); stopLive(); });
+    window.addEventListener('beforeunload', () => { stopMonitor(); stopLive(); });
+    window.addEventListener('resize', () => { const cv = $('ntMonChart'); if (cv) drawMonChart(cv); if (S.live && S.live.pl) S.live.pl.resize(); });
+    S.clockTimer = setInterval(() => { tickClock(); updateMusicProgress(); }, 1000);
+    PG.onState = onState;
+    PG.onLang = onLang;
+    renderAll();
+    const q = PG.parseQuery ? PG.parseQuery() : {};
+    if (q.edit === '1') setNtEdit(true);
+    loadWeather(false);
+    if (modules().monitor) pollMonitor();
+  })();
+})();

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru" class="nt-html">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline' pelix:; img-src 'self' pelix: pelix-media: data:; media-src 'self' pelix: pelix-media:; font-src 'self' pelix:; connect-src 'self' pelix: pelix-media:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://shared/ui.css">
+<link rel="stylesheet" href="pelix://shared/brand.css">
+<link rel="stylesheet" href="pelix://internal/internal.css">
+</head>
+<body class="nt-body">
+<div class="nt" id="nt">
+  <div class="nt-bg" id="ntBg"></div>
+  <div class="nt-dim" id="ntDim"></div>
+  <div class="nt-glow" id="ntGlow"></div>
+  <div class="nt-particles" id="ntParticles"></div>
+  <div class="nt-shell">
+    <aside class="nt-nav" id="ntNav"></aside>
+    <div class="nt-content">
+      <div class="nt-editbar" id="ntEditBar" hidden></div>
+      <header class="nt-top" id="ntTop"></header>
+      <div class="nt-cols">
+        <div class="nt-left">
+          <main class="nt-center">
+            <section class="nt-head nt-cut" id="ntHero"></section>
+            <section class="nt-banner" id="ntBanner" aria-label="PELIX"></section>
+            <div class="nt-search-wrap">
+              <form class="nt-search" id="ntSearch" autocomplete="off" role="search">
+                <button class="nt-engsel" id="ntEngSel" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+                <input id="ntQuery" type="text" spellcheck="false" autocomplete="off">
+                <button class="nt-sbtn" id="ntGo" type="submit" data-icon="forward" data-size="17"></button>
+              </form>
+              <div class="nt-engmenu" id="ntEngMenu" role="listbox" hidden></div>
+            </div>
+            <div class="nt-tiles" id="ntTiles"></div>
+          </main>
+          <section class="nt-music nt-cut" id="ntWMusic" aria-label="PELIX"></section>
+        </div>
+        <aside class="nt-widgets" id="ntWidgets">
+          <section class="nt-widget nt-cut" id="ntWMon"></section>
+          <section class="nt-widget nt-cut" id="ntWGame"></section>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="pelix://shared/icons.js"></script>
+<script src="pelix://shared/ui.js"></script>
+<script src="pelix://shared/page.js"></script>
+<script src="pelix://shared/newtab-model.js"></script>
+<script src="pelix://shared/sounds.js"></script>
+<script src="pelix://shared/brand.js"></script>
+<script src="pelix://shared/live-walls.js"></script>
+<script src="pelix://newtab/newtab.js"></script>
+</body>
+</html>

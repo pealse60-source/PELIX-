@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline' pelix:; img-src 'self' pelix: data:; font-src 'self' pelix:; connect-src 'self' pelix:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://shared/brand.css">
+<link rel="stylesheet" href="pelix://splash/splash.css">
+</head>
+<body class="sp-body">
+<div class="sp" id="sp" role="dialog" aria-modal="true" aria-label="PELIX">
+  <canvas class="sp-canvas" id="spCanvas" aria-hidden="true"></canvas>
+  <div class="sp-vignette" aria-hidden="true"></div>
+  <div class="sp-hud" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><i class="sp-hud-line l"></i><i class="sp-hud-line r"></i></div>
+  <div class="sp-brand" id="spBrand"></div>
+  <div class="sp-welcome" id="spWelcome" hidden>
+    <span class="sp-kicker" data-sp="splash.welcomeKicker"></span>
+    <h1 class="sp-wtitle" data-sp="splash.welcomeTitle"></h1>
+    <p class="sp-wtext" data-sp="splash.welcomeText"></p>
+    <div class="sp-tips">
+      <span class="sp-tip"><i></i><span data-sp="splash.tipPrivate"></span></span>
+      <span class="sp-tip"><i></i><span data-sp="splash.tipMusic"></span></span>
+      <span class="sp-tip"><i></i><span data-sp="splash.tipStart"></span></span>
+    </div>
+  </div>
+  <div class="sp-foot">
+    <div class="sp-progress" id="spBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <i id="spFill"></i>
+    </div>
+    <span class="sp-pct" id="spPct">0%</span>
+    <span class="sp-status" id="spStatus" data-sp="splash.loading"></span>
+    <span class="sp-stage" id="spStage"></span>
+    <span class="sp-ver" id="spVer"></span>
+    <button class="sp-skip" id="spSkip" type="button" data-sp="splash.skip"></button>
+  </div>
+</div>
+<script src="pelix://shared/brand.js"></script>
+<script src="pelix://splash/splash.js"></script>
+</body>
+</html>

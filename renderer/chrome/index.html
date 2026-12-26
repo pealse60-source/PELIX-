@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline'; img-src 'self' pelix: data: https: http:; font-src 'self'; connect-src 'none'; media-src pelix:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://chrome/chrome.css">
+</head>
+<body>
+<div class="chrome" id="app">
+  <div class="titlebar" id="titlebar">
+    <div class="brand" id="brand"><img src="pelix://assets/brand/pelix-logo-compact.png" alt="" draggable="false"><b data-i18n="app.name"></b></div>
+    <div class="ws-list" id="wsList"></div>
+    <button class="ws-add" id="wsAdd" data-act="ws-add" data-icon="plus" data-size="14"></button>
+    <div class="drag"></div>
+    <span class="title-flag private" id="flagPrivate" hidden data-i18n="window.privateBadge"></span>
+    <span class="title-flag game" id="flagGame" hidden></span>
+    <div class="win-controls" id="winControls">
+      <button class="win-btn" data-act="win" data-cmd="minimize" data-icon="minimize" data-size="14" data-i18n-title="window.minimize" data-i18n-aria="window.minimize"></button>
+      <button class="win-btn" id="btnMax" data-act="win" data-cmd="maximize" data-icon="maximize" data-size="13" data-i18n-title="window.maximize" data-i18n-aria="window.maximize"></button>
+      <button class="win-btn close" data-act="win" data-cmd="close" data-icon="close" data-size="14" data-i18n-title="window.close" data-i18n-aria="window.close"></button>
+    </div>
+  </div>
+
+  <div class="tabbar" id="tabbar">
+    <div class="tabstrip" id="tabstrip"></div>
+    <button class="tab-new" id="tabNew" data-act="tab-new" data-icon="plus" data-size="16" data-i18n-title="tabs.newTabTitle" data-i18n-aria="tabs.newTabTitle"></button>
+    <div class="win-new-wrap" id="winNewWrap">
+      <button class="win-new" id="winNew" data-act="win-new" data-i18n-title="window.newWindowTitle" data-i18n-aria="window.newWindowTitle"><span class="wn-ic" data-icon="plus" data-size="13"></span><span class="wn-txt" data-i18n="window.newWindow"></span></button>
+      <button class="win-new-caret" id="winNewMenu" data-act="win-menu" data-icon="chevronDown" data-size="12" data-i18n-title="window.windowMenuAria" data-i18n-aria="window.windowMenuAria"></button>
+    </div>
+  </div>
+
+  <div class="toolbar" id="toolbar">
+    <div class="tb-left" id="tbLeft">
+      <button class="nbtn" id="btnBack" data-tb="back" data-act="action" data-id="back" data-icon="back" data-size="17" data-i18n-title="toolbar.back"></button>
+      <button class="nbtn" id="btnFwd" data-tb="forward" data-act="action" data-id="forward" data-icon="forward" data-size="17" data-i18n-title="toolbar.forward"></button>
+      <button class="nbtn" id="btnReload" data-tb="reload" data-act="action" data-id="reload" data-icon="reload" data-size="16" data-i18n-title="toolbar.reload"></button>
+      <button class="nbtn" id="btnHome" data-tb="home" data-act="action" data-id="home" data-icon="home" data-size="16" data-i18n-title="toolbar.home"></button>
+    </div>
+    <div class="omnibox" id="omnibox">
+      <button class="site-btn" id="siteBtn" data-act="shield" data-i18n-title="shield.title"></button>
+      <input id="omni" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" data-i18n-aria="toolbar.address" data-i18n-placeholder="toolbar.addressPlaceholder">
+      <button class="obtn" id="starBtn" data-act="action" data-id="bookmark" data-i18n-title="toolbar.bookmark"></button>
+    </div>
+    <div class="tb-actions" id="tbActions"></div>
+  </div>
+  <div class="tb-editbar" id="tbEditBar" hidden></div>
+
+  <div class="bookmarksbar" id="bmBar" hidden></div>
+
+  <div class="musicbar" id="musicBar" hidden>
+    <span class="art" id="mArt"></span>
+    <div class="meta" id="mMeta" data-act="music-meta" data-i18n-title="music.goToTab">
+      <div class="t" id="mTitle"></div>
+      <div class="s" id="mArtist"></div>
+    </div>
+    <span class="svc" id="mSvc"></span>
+    <button class="mbtn" id="mPrev" data-act="music" data-cmd="prev" data-icon="prev" data-size="15" data-i18n-title="music.prev"></button>
+    <button class="mbtn play" id="mPlay" data-act="music" data-cmd="playpause" data-i18n-title="music.playpause"></button>
+    <button class="mbtn" id="mNext" data-act="music" data-cmd="next" data-icon="next" data-size="15" data-i18n-title="music.next"></button>
+    <span class="spacer"></span>
+    <span class="vol" id="mVolWrap"><span id="mVolIcon" data-icon="volume" data-size="15"></span><input id="mVol" type="range" min="0" max="100" step="1" data-i18n-title="music.volume" data-i18n-aria="music.volume"></span>
+  </div>
+</div>
+<div class="chrome-toast" id="toasts"></div>
+<script src="pelix://shared/icons.js"></script>
+<script src="pelix://shared/sounds.js"></script>
+<script src="pelix://shared/toolbar-model.js"></script>
+<script src="pelix://chrome/chrome.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline' pelix:; img-src 'self' pelix: data:; font-src 'self' pelix:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://shared/brand.css">
+<link rel="stylesheet" href="pelix://accounts/accounts.css">
+</head>
+<body class="acc-body">
+<div class="acc" id="acc" role="dialog" aria-modal="true">
+  <div class="acc-bg" aria-hidden="true"><span class="acc-grid"></span><span class="acc-glow g1"></span><span class="acc-glow g2"></span></div>
+  <div class="acc-hud" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
+  <header class="acc-top">
+    <div class="acc-drag"></div>
+    <div class="win-controls" id="accWin">
+      <button class="win-btn" type="button" data-win="minimize" data-icon="minimize" data-size="14"></button>
+      <button class="win-btn close" type="button" data-win="close" data-icon="close" data-size="14"></button>
+    </div>
+  </header>
+  <div class="acc-eclipse" aria-hidden="true">
+    <span class="acc-rays"></span>
+    <span class="acc-ring r1"></span>
+    <span class="acc-ring r2"></span>
+    <span class="acc-disc"></span>
+  </div>
+  <div class="acc-word" id="accBrand"></div>
+  <main class="acc-main">
+    <h1 class="acc-title" data-i18n="accounts.title"></h1>
+    <p class="acc-sub" data-i18n="accounts.subtitle"></p>
+    <div class="acc-cards" id="accCards" role="group"></div>
+    <div class="acc-foot">
+      <label class="acc-remember" id="accRememberWrap">
+        <input type="checkbox" id="accRemember">
+        <span class="acc-box" aria-hidden="true" data-icon="check" data-size="12"></span>
+        <span class="acc-remember-txt">
+          <b data-i18n="accounts.remember"></b>
+          <small data-i18n="accounts.rememberHint"></small>
+        </span>
+      </label>
+      <button class="acc-continue" id="accContinue" type="button">
+        <span data-i18n="accounts.continue"></span>
+        <span class="acc-chev" data-icon="chevronRight" data-size="16"></span>
+      </button>
+    </div>
+    <p class="acc-note" data-i18n="accounts.note"></p>
+  </main>
+  <div class="acc-modal" id="accModal" hidden>
+    <form class="acc-modal-card" id="accForm" autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="accModalTitle">
+      <h2 id="accModalTitle" data-i18n="accounts.createTitle"></h2>
+      <label class="acc-field">
+        <span data-i18n="accounts.createNameLabel"></span>
+        <input id="accName" type="text" maxlength="60" spellcheck="false" data-i18n-placeholder="accounts.createNamePlaceholder">
+      </label>
+      <div class="acc-field">
+        <span data-i18n="accounts.createColorLabel"></span>
+        <div class="acc-swatches" id="accColors"></div>
+      </div>
+      <p class="acc-err" id="accErr" hidden></p>
+      <div class="acc-modal-actions">
+        <button type="button" class="acc-btn ghost" id="accCancel" data-i18n="dialog.cancel"></button>
+        <button type="submit" class="acc-btn primary" id="accCreateSubmit" data-i18n="accounts.createSubmit"></button>
+      </div>
+    </form>
+  </div>
+</div>
+<script src="pelix://shared/icons.js"></script>
+<script src="pelix://shared/brand.js"></script>
+<script src="pelix://accounts/accounts.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' pelix:; style-src 'self' 'unsafe-inline'; img-src 'self' pelix: data: https: http:; font-src 'self'; connect-src 'none'; media-src pelix:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELIX</title>
+<link rel="stylesheet" href="pelix://chrome/side.css">
+</head>
+<body>
+<div class="side" id="side">
+  <div class="vt-col" id="vtCol" hidden>
+    <div class="vt-title">
+      <img class="vt-logo" src="pelix://assets/brand/pelix-logo-compact.png" alt="PELIX" draggable="false">
+      <div class="vt-drag"></div>
+      <div class="vt-wc">
+        <button class="win-btn" data-act="win" data-cmd="minimize" data-icon="minimize" data-size="13" data-i18n-title="window.minimize" data-i18n-aria="window.minimize"></button>
+        <button class="win-btn" id="btnMax" data-act="win" data-cmd="maximize" data-icon="maximize" data-size="12" data-i18n-title="window.maximize" data-i18n-aria="window.maximize"></button>
+        <button class="win-btn close" data-act="win" data-cmd="close" data-icon="close" data-size="13" data-i18n-title="window.close" data-i18n-aria="window.close"></button>
+      </div>
+    </div>
+    <div class="vt-ws" id="vtWs"></div>
+    <div class="vt-tabs" id="vtTabs"></div>
+    <div class="vt-foot">
+      <button class="vt-win" id="vtWinNew" data-act="win-new" data-i18n-title="window.newWindowTitle" data-i18n-aria="window.newWindowTitle"><span data-icon="plus" data-size="14"></span><span class="vt-win-txt" data-i18n="window.newWindow"></span></button>
+      <button class="vt-win-caret" id="vtWinMenu" data-act="win-menu" data-icon="chevronDown" data-size="12" data-i18n-title="window.windowMenuAria" data-i18n-aria="window.windowMenuAria"></button>
+    </div>
+  </div>
+  <aside class="sb" id="sb" hidden>
+    <div class="sb-head">
+      <span class="sb-title" data-i18n="sidebar.title"></span>
+      <span class="spacer"></span>
+      <button class="sb-btn" data-act="sb-add" data-icon="plus" data-size="15" data-i18n-title="sidebar.add"></button>
+    </div>
+    <div class="sb-list" id="sbList"></div>
+  </aside>
+</div>
+<script src="pelix://shared/icons.js"></script>
+<script src="pelix://shared/sounds.js"></script>
+<script src="pelix://chrome/side.js"></script>
+</body>
+</html>
