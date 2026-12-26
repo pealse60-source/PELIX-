@@ -100,10 +100,30 @@ function isValidBinding(accel) {
   return true;
 }
 
+/** Map a physical keyboard code to the logical key used by shortcuts, so layouts do not break bindings. */
+function codeToKey(code) {
+  if (typeof code !== 'string' || !code) return '';
+  if (code.startsWith('Key') && code.length === 4) return code.charAt(3);
+  if (code.startsWith('Digit') && code.length === 6) return code.charAt(5);
+  const map = {
+    Space: 'Space', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\',
+    Semicolon: ';', Quote: "'", Backquote: '`', BracketLeft: '[', BracketRight: ']',
+    Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert',
+    Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+    ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+    Escape: 'Escape'
+  };
+  if (map[code]) return map[code];
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code.toUpperCase();
+  if (code.startsWith('Numpad') && code.length === 7) return code.charAt(6);
+  return '';
+}
+
 /** Convert before-input-event `input` into canonical accelerator, or '' if only modifiers are pressed. */
 function eventToAccelerator(input) {
   if (!input || input.type !== 'keyDown') return '';
-  const key = normalizeKey(input.key);
+  const codeKey = codeToKey(input.code);
+  const key = normalizeKey(codeKey || input.key);
   if (!key) return '';
   if (['Control', 'Alt', 'Shift', 'Super'].includes(String(input.key))) return '';
   const mods = [];
