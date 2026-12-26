@@ -109,3 +109,19 @@
 - [x] Тест установки/запуска/удаления per-user (выполнен ранее на том же скрипте установщика).
 - [x] README, INSTALL, QA-отчёт, HANDOFF.
 - [x] i18n-ключи для новых элементов (`newtab.searchIn`, `ringCpu/Ram/Gpu`, `gameProfile`, условия погоды, `settings.blocklistAuthRequired`), `extract-i18n`: missing 0.
+
+## Миграция на Chromium (итерация 2026-12-26)
+
+> Примечание: строки выше про «Unit-тесты: 56/56» и «E2E: 24/24» устарели. Фактически на коммите `eff1a84`: **unit 64/64** (`tests/unit/*`: defaults 5, i18n 6, music 35, newtab 8, session-store 2, toolbar 8) и **E2E 28/28** (`tests/e2e.js`). Перепроверено в этой итерации.
+
+- [x] Аудит архитектуры и пин версии: `CHROMIUM_ARCHITECTURE_AUDIT.md` (цель — Chromium **159.0.8154.113**, branch position 1739869, commit `d5259508ce2741a8a95a777bc5322901f84ffbf2`; baseline Electron 45.8.2 = Chromium 156.0.8078.159).
+- [x] Инвентаризация функций: `CURRENT_FEATURES_INVENTORY.md` (все пункты baseline, статусы, перенос, расхождения docs/TASKS).
+- [x] План миграции: `MIGRATION_PLAN.md` (этапы 0–7, структура `//pelix/*`, мосты IPC→Mojo, тестирование, оценка 12–20 чел.-мес.).
+- [x] Аудит безопасности: `SECURITY_AUDIT.md` (F-01…F-09; sandbox прототипа CEF отключён CefSharp — F-03).
+- [x] Реестр рисков и чек-лист приёмки: `MIGRATION_RISKS.md`.
+- [x] Замеры производительности: `PERFORMANCE_BASELINE.md`, план — `PERFORMANCE_ROADMAP.md`; инструмент `tests/perf/bench.js` (+ `proc-stats.ps1`, `close-window.ps1`), 3 раунда, сценарии idle/tabs10, Electron 45.8.2 vs CEF-прототип vs Chrome 159. Ключевое: старый PELIX в простое жжёт ~37 % ядра; прототип на 10 вкладках тяжелее Chrome по памяти.
+- [x] Проверочный прототип CEF 158 (C# WinForms + CefSharp 158.0.70 / CEF 158.0.7 + Chromium 158.0.8127.108): `prototype/Pelix.ChromiumProto/`, 45/45 автопроверок (`tests/prototype/proto-smoke.js`), README `prototype/README.md`. Это временный стенд, **не** конечная архитектура и не релиз (нет UI/функций PELIX, sandbox отключён).
+- [x] Inno Setup 7.1.1 установлен per-user в `.tools/InnoSetup` (официальный `innosetup-7.1.1-x64.exe` с GitHub-релиза jrsoftware/issrc, подпись Pyrsys B.V. действительна, SHA-256 `8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0`); старый `installer/pelix.iss`/`scripts/build-installer.ps1` не изменялись.
+- [x] Установщик прототипа per-user: `prototype/installer/pelix-proto.iss`, `prototype/build-installer.ps1` → `prototype/dist/installer/PELIX-ChromiumPrototype-Setup-0.1.0.exe` (142,7 МБ, SHA-256 `4eefa830cdf04a02886b4e0fef433c3895f9df60e78d1e84c086b67936162fe7`; отдельный AppId, `%LOCALAPPDATA%\Programs\PELIX-ChromiumProto`, предупреждение «прототип», удаление только `%APPDATA%\PELIX-Chromium`). Smoke установщика `tests/prototype/installer-smoke.ps1`: **15/15 PASS** (тихая установка → запуск → окно 1280×800 → штатное закрытие → тихое удаление; `%APPDATA%\PELIX` не изменён).
+- [ ] [BLOCKED] Сборка полного Chromium 159 из исходников и порт PELIX на него: на этой машине нет MSVC/Windows SDK, прав администратора, установленного VS; 4 ядра/32 ГБ; оценка 6–12+ ч сборки. Требуется отдельный хост; действия — `CHROMIUM_ARCHITECTURE_AUDIT.md` §5, `MIGRATION_PLAN.md` этапы 1–7.
+- [x] Обновлён `docs/HANDOFF.md` (эта итерация), коммиты — см. `git log`.

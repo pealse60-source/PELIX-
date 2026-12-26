@@ -2,7 +2,53 @@
 
 Дата: 2026-12-25 (вечер) · Версия: 1.0.0 · Ветка: `main` · Статус: полная настройка панели кнопок готова, тесты и сборки обновлены
 
-## Что сделано в этой итерации — настройка панели кнопок
+---
+
+## Миграция на Chromium — итерация 2026-12-26 (последняя)
+
+**Статус:** аудит, документация, замеры производительности, проверочный прототип на CEF 158 и его отдельный установщик готовы. **Полный Chromium 159 из исходников на этой машине НЕ собран** (нет MSVC/Windows SDK и прав администратора, 4 ядра/32 ГБ; см. `CHROMIUM_ARCHITECTURE_AUDIT.md` §5). Прототип — временный стенд, **не** конечная архитектура и не релиз (нет оригинального UI/функций PELIX, sandbox отключён CefSharp).
+
+### Что сделано
+
+- **Документы в корне:** `CHROMIUM_ARCHITECTURE_AUDIT.md` (текущая архитектура, целевая, пин Chromium **159.0.8154.113**, branch position 1739869, commit `d5259508ce2741a8a95a777bc5322901f84ffbf2`; baseline Electron 45.8.2 = Chromium 156.0.8078.159; блокеры сборки), `CURRENT_FEATURES_INVENTORY.md` (честные статусы: unit/E2E/код/ручное), `MIGRATION_PLAN.md` (этапы 0–7, `//pelix/*`, IPC→Mojo, оценка 12–20 чел.-мес.), `PERFORMANCE_BASELINE.md`, `PERFORMANCE_ROADMAP.md`, `SECURITY_AUDIT.md` (F-01…F-09), `MIGRATION_RISKS.md` (R-01…R-20 + чек-лист приёмки).
+- **Проверочный прототип** (коммит `bb207ab`): `prototype/Pelix.ChromiumProto` — C# WinForms net462 x64 + CefSharp.WinForms 158.0.70 / CEF 158.0.7 (Chromium 158.0.8127.108): окно PELIX, вкладки, омнибокс, профили (`profiles.json`), сессия (`session.json`), приватный режим, GPU. `tests/prototype/proto-smoke.js` — **45/45 PASS**. Данные — в `%APPDATA%\PELIX-Chromium` или `--userdata`; `%APPDATA%\PELIX` не затрагивается.
+- **Безопасность прототипа:** CefSharp 158.0.70 принудительно ставит `no_sandbox = true`; подтверждено командными строками всех субпроцессов (`--no-sandbox`). Прототип нельзя поставлять пользователям и не рекомендуется использовать для повседневного просмотра (F-03).
+- **Inno Setup 7.1.1** установлен per-user в `.tools\InnoSetup` (официальный `innosetup-7.1.1-x64.exe` из GitHub-релиза `jrsoftware/issrc`, подпись Pyrsys B.V. действительна, SHA-256 `8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0`). Старые `installer/pelix.iss` и `scripts/build-installer.ps1` не изменялись.
+- **Установщик прототипа** (per-user, отдельный AppId, без автозапуска): `prototype/installer/pelix-proto.iss` + `prototype/build-installer.ps1` → `prototype/dist/installer/PELIX-ChromiumPrototype-Setup-0.1.0.exe` (**142,7 МБ**, SHA-256 `4eefa830cdf04a02886b4e0fef433c3895f9df60e78d1e84c086b67936162fe7`; в git не коммитится — `prototype/**/dist/` в `.gitignore`). Ставит в `%LOCALAPPDATA%\Programs\PELIX-ChromiumProto`, показывает предупреждение о прототипе и отключённом sandbox, при интерактивном удалении предлагает удалить только `%APPDATA%\PELIX-Chromium`.
+- **Smoke установщика:** `tests/prototype/installer-smoke.ps1` — **15/15 PASS**: тихая установка (код 0) → 253 файла / 459,3 МБ, запись HKCU, нет автозапуска → запуск установленного exe с изолированным `--userdata` → окно «Новая вкладка — PELIX» 1280×800, 6 субпроцессов CEF → штатное закрытие (код 0), нет процессов-сирот → тихое удаление: каталог и запись HKCU удалены → содержимое `%APPDATA%\PELIX` и `%LOCALAPPDATA%\Programs\PELIX` до/после совпало. Лог: `test-results/proto-installer/smoke.log` (не коммитится).
+- **Замеры (`tests/perf/bench.js --rounds=3`, 18 запусков, все `gracefulExit=true`):** медианы idle/tabs10 — Electron: 247/234 мс startup, 9/18 процессов, Σ WS 605,0/1469,1 МБ, private 349,4/611,9 МБ, CPU **37,2 %/36,0 %** одного ядра; CEF-прототип: 493/527 мс, 7/16 процессов, 422,2/1040,8 МБ Σ WS, 321,2/716,2 МБ private, CPU 2,2 %/4,4 %; Chrome 159: 324/333 мс, 11/11 процессов, 539,6/560,6 МБ Σ WS, 347,2/380,6 МБ private, CPU 1,2 %/1,8 %. Сырой JSON: `test-results/perf/bench-2026-12-26T02-11-32-340Z.json`. Startup измерен до первого CDP page-target (не до интерактивного окна). Причина ~37 % CPU Electron в простое не профилировалась — главный кандидат на P0-оптимизацию.
+- **Тесты baseline перепроверены:** `node --test tests\unit\` — **64/64 PASS** (defaults 5, i18n 6, music 35, newtab 8, session-store 2, toolbar 8); `node tests\e2e.js` — **28/28 PASS**. Числа «56/56» и «24/24» в старой части этого файла и в `TASKS.md` устарели; i18n-ключей 1256×2 (не 1233).
+
+### Проверено в этой итерации
+
+| Проверка | Команда | Результат |
+|---|---|---|
+| Юнит-тесты baseline | `node --test tests\unit\` | **64 / 64 PASS** |
+| E2E baseline (реальный Electron, изолированный профиль) | `node tests\e2e.js` | **28 / 28 PASS** |
+| Smoke прототипа CEF 158 | `node tests\prototype\proto-smoke.js` | **45 / 45 PASS** |
+| Smoke установщика прототипа | `powershell -NoProfile -ExecutionPolicy Bypass -File tests\prototype\installer-smoke.ps1` | **15 / 15 PASS** |
+| Бенчмарк Electron / прототип / Chrome | `node tests\perf\bench.js --rounds=3` | 18 запусков, медианы в `PERFORMANCE_BASELINE.md` |
+| Командные строки субпроцессов CEF | `Get-CimInstance Win32_Process` (gpu-process, utility ×2, renderer ×3) | все с `--no-sandbox` (F-03) |
+
+### Что осталось /Known issues
+
+- **Полный Chromium 159 не собран** — [BLOCKED] на этой машине (нет MSVC/Windows SDK, прав администратора; 4 ядра/32 ГБ). Нужен отдельный хост (16+ ядер, 64 ГБ, 300+ ГБ SSD, админ) и выполнение `MIGRATION_PLAN.md` этапов 1–7; цели производительности в `PERFORMANCE_ROADMAP.md` — прогноз, не факт.
+- **Старый PELIX в простое потребляет ~37 % одного ядра** — причина не найдена; нужно профилирование (`chrome://tracing`/CDP Performance) до/параллельно миграции.
+- **Прототип нельзя выпускать:** sandbox отключён, нет оригинального UI и почти всех функций, Chromium 158 < 159, тексты захардкожены.
+- Ручные проверки на живых сервисах (игры/GameWatcher/HUD, VK/Spotify/YouTube Music/Яндекс, PiP, расширения CWS и приватные окна с ними, перевод, Defender, прокси, уведомления, разрешения, автозаполнение паролей, реальный краш renderer, утечки) не выполнялись.
+- Находки безопасности legacy: F-01 (нет проверки CRX3-подписи), F-02 (манифест обновлений без отдельной подписи), F-04 (роль IPC по `tab.url`), F-05 (`scryptSync` в main), F-06 (Electron 45.8.2 = Chromium 156 против пина 159).
+- В репозитории остаётся некоммитируемым `test-results/` (JSON бенчмарка, логи установщика), `.tools/` и `prototype/**/dist|bin|obj`.
+
+### Следующая задача
+
+1. Прочитать `MIGRATION_PLAN.md` и `CHROMIUM_ARCHITECTURE_AUDIT.md` §5; на подходящем хосте собрать Chromium 159.0.8154.113 (или актуальный stable на дату сборки) и зафиксировать эталон пустого окна.
+2. Параллельно на текущей машине: P0 — профилировать простой Electron (~37 % ядра) и устранить причину (польза пользователям legacy-версии немедленно); P2 — закрыть F-01/F-02/F-04/F-05 в legacy-коде.
+3. Не выдавать прототип за релиз и не запускать его без явного согласия пользователя (появляются окна поверх рабочего стола, фокус перехватывается).
+4. После значимых шагов: тесты → `TASKS.md`/`docs/HANDOFF.md` → коммит. Реальные данные `%APPDATA%\PELIX` не изменять.
+
+---
+
+## Предыдущая итерация 2026-12-25 — настройка панели кнопок
 
 - **Модель и валидатор**: `renderer/shared/toolbar-model.js` (`window.PGToolbar`) — единый реестр кнопок, зоны, дефолты, допустимые размеры 24–48 px (по умолчанию 32), санитизация и `normalize/sizeOf/isHidden`; `main/toolbar-layout.js` — main-валидатор для `toolbar.layout` (`saveLayout/resetLayout/readLayout/normalizeLayout`), пишет в настройки только изменившиеся ключи. Реестр: левая зона `back, forward, reload, home`; правая — `sidebar, music, game, screenshot, downloads, extensions, monitor, history, bookmarks, passwords, translate, split, menu, perf` (по умолчанию видны первые 8 + `menu` и `perf`, скрыты 5: `history, bookmarks, passwords, translate, split`).
 - **Настройки профиля**: `layout.toolbarLeft`, `layout.toolbarItems`, `layout.toolbarSizes` (индивидуальные размеры), `layout.toolbarSize` (общий), `layout.toolbarLayoutVersion: 2`. Чип производительности стал обычной кнопкой панели (можно двигать, менять размер, скрывать); для старых профилей без версии `perf` дописывается в конец правой зоны и сохраняется один раз — намеренно скрытый `perf` после миграции не возвращается (фикс: `readLayout` теперь передаёт версию в `normalizeLayout`).
