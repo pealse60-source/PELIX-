@@ -8,4 +8,8 @@ release/
 .DS_Store
 Thumbs.db
 test-results/
-coverage/
+prototype/**/bin/
+prototype/**/obj/
+prototype/**/dist/
+*.user
+
