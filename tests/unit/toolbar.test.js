@@ -39,7 +39,10 @@ test('toolbar defaults exist in layout settings', () => {
   assert.deepEqual(DEFAULT_SETTINGS.layout.toolbarSizes, {});
   assert.equal(DEFAULT_SETTINGS.layout.toolbarLayoutVersion, TL.LAYOUT_VERSION);
   assert.deepEqual(DEFAULT_TOOLBAR_LEFT, ['back', 'forward', 'reload', 'home']);
-  assert.ok(DEFAULT_TOOLBAR_ITEMS.includes('perf'), 'performance chip stays visible by default');
+  assert.deepEqual(DEFAULT_TOOLBAR_ITEMS, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
+  for (const removed of ['game', 'monitor', 'perf']) {
+    assert.equal(DEFAULT_TOOLBAR_ITEMS.includes(removed), false, `${removed} button removed from toolbar`);
+  }
 });
 
 test('shared toolbar model matches the main-process registry and limits', () => {
@@ -53,7 +56,11 @@ test('shared toolbar model matches the main-process registry and limits', () => 
   assert.equal(m.DEFAULT_SIZE, TL.DEFAULT_SIZE);
   assert.equal(m.zoneOf('back'), 'left');
   assert.equal(m.zoneOf('menu'), 'right');
-  assert.equal(m.zoneOf('perf'), 'right');
+  for (const removed of ['game', 'monitor', 'perf']) {
+    assert.equal(m.zoneOf(removed), '', `${removed} is no longer a toolbar button`);
+    assert.equal(m.ICON[removed], undefined, `${removed} has no toolbar icon mapping`);
+    assert.equal(m.keyFor(removed), `toolbar.${removed}`);
+  }
   assert.equal(m.zoneOf('nope'), '');
   for (const id of m.ALL) assert.ok(m.ICON[id], `icon mapping missing for ${id}`);
 });
@@ -62,14 +69,14 @@ test('normalize drops unknown/duplicate items and clamps sizes', () => {
   const m = loadModel();
   const lay = m.normalize({
     toolbarLeft: ['back', 'back', 'menu', 'evil'],
-    toolbarItems: ['menu', 'perf', 'menu', 'bogus'],
+    toolbarItems: ['menu', 'history', 'menu', 'bogus', 'perf', 'game', 'monitor'],
     toolbarSize: 999,
-    toolbarSizes: { music: 5, menu: 100, perf: '30', bogus: 40, downloads: 'abc' }
+    toolbarSizes: { music: 5, menu: 100, history: '30', bogus: 40, downloads: 'abc', perf: 30 }
   });
   assert.deepEqual(lay.left, ['back'], 'right-zone ids are rejected in the left zone');
-  assert.deepEqual(lay.right, ['menu', 'perf'], 'left-zone ids are rejected in the right zone');
+  assert.deepEqual(lay.right, ['menu', 'history'], 'left-zone/unknown/removed ids are rejected in the right zone');
   assert.equal(lay.size, TL.MAX_SIZE);
-  assert.deepEqual(lay.sizes, { music: TL.MIN_SIZE, menu: TL.MAX_SIZE, perf: 30 });
+  assert.deepEqual(lay.sizes, { music: TL.MIN_SIZE, menu: TL.MAX_SIZE, history: 30 });
   // Non-array lists fall back to defaults; missing layout yields defaults.
   const d = m.normalize();
   assert.deepEqual(d.left, m.DEFAULT_LEFT);
@@ -78,23 +85,24 @@ test('normalize drops unknown/duplicate items and clamps sizes', () => {
   assert.deepEqual(d.sizes, {});
   // Effective size falls back to the global size.
   assert.equal(m.sizeOf(lay, 'sidebar'), lay.size);
-  assert.equal(m.sizeOf(lay, 'perf'), 30);
+  assert.equal(m.sizeOf(lay, 'history'), 30);
   assert.equal(m.isHidden(lay, 'sidebar'), true);
-  assert.equal(m.isHidden(lay, 'perf'), false);
+  assert.equal(m.isHidden(lay, 'history'), false);
+  assert.equal(m.isHidden(lay, 'perf'), true);
 });
 
-test('legacy layouts (before the perf chip became a toolbar item) keep the perf chip visible', () => {
+test('normalize drops removed perf/game/monitor buttons from saved layouts and keeps user order', () => {
   const m = loadModel();
-  // Version-less layout with a customised right list: perf is appended once, user's order is preserved.
-  const leg = m.normalize({ toolbarItems: ['menu', 'downloads'] });
-  assert.deepEqual(leg.right, ['menu', 'downloads', 'perf']);
+  // Saved layouts may still list buttons removed from the browser: drop them, keep the rest in order.
+  const leg = m.normalize({ toolbarItems: ['menu', 'perf', 'downloads', 'game', 'monitor'] });
+  assert.deepEqual(leg.right, ['menu', 'downloads']);
   assert.equal(leg.version, TL.LAYOUT_VERSION);
-  const legMain = TL.normalizeLayout({ toolbarItems: ['menu', 'downloads'] });
-  assert.deepEqual(legMain.right, ['menu', 'downloads', 'perf']);
-  // Current-version layout may hide perf intentionally and must stay as-is.
-  const modern = m.normalize({ toolbarItems: ['menu'], toolbarLayoutVersion: TL.LAYOUT_VERSION });
+  const legMain = TL.normalizeLayout({ toolbarItems: ['menu', 'game', 'downloads', 'perf', 'monitor'] });
+  assert.deepEqual(legMain.right, ['menu', 'downloads']);
+  // Versioned layouts are sanitized the same way.
+  const modern = m.normalize({ toolbarItems: ['menu', 'perf'], toolbarLayoutVersion: TL.LAYOUT_VERSION });
   assert.deepEqual(modern.right, ['menu']);
-  assert.equal(TL.normalizeLayout({ toolbarItems: ['menu'], toolbarLayoutVersion: TL.LAYOUT_VERSION }).right.length, 1);
+  assert.deepEqual(TL.normalizeLayout({ toolbarItems: ['menu', 'perf'], toolbarLayoutVersion: TL.LAYOUT_VERSION }).right, ['menu']);
 });
 
 test('saveLayout persists only changed keys and sanitizes patches', () => {
@@ -121,14 +129,14 @@ test('toolbar layout write is harmless when values are unchanged', () => {
   const ctx = fakeCtx({ layout: { toolbarLeft: TL.DEFAULT_LEFT.slice(), toolbarItems: TL.DEFAULT_RIGHT.slice(), toolbarSize: 32, toolbarSizes: {}, toolbarLayoutVersion: TL.LAYOUT_VERSION } });
   TL.saveLayout(ctx, { left: TL.DEFAULT_LEFT.slice() });
   assert.equal(ctx.writes.length, 0, 'no store writes when the normalized layout is identical');
-  // A legacy profile gets the version marker on its first save (migrating the perf chip default).
-  const legCtx = fakeCtx({ layout: { toolbarItems: ['menu', 'music'] } });
+  // A legacy profile gets the version marker on its first save (without re-adding removed buttons).
+  const legCtx = fakeCtx({ layout: { toolbarItems: ['menu', 'music', 'perf'] } });
   const legSaved = TL.saveLayout(legCtx, {});
-  assert.deepEqual(legSaved.right, ['menu', 'music', 'perf']);
+  assert.deepEqual(legSaved.right, ['menu', 'music']);
   assert.deepEqual(legCtx.writes, [['layout.toolbarLayoutVersion', TL.LAYOUT_VERSION]]);
 });
 
-test('readLayout passes the stored layout version so the perf chip can be hidden intentionally', () => {
+test('readLayout drops removed buttons and keeps versioned layouts stable', () => {
   const ctx = fakeCtx({ layout: { toolbarLeft: TL.DEFAULT_LEFT.slice(), toolbarItems: ['menu'], toolbarSize: 32, toolbarSizes: {}, toolbarLayoutVersion: TL.LAYOUT_VERSION } });
   assert.deepEqual(TL.readLayout(ctx.settings).right, ['menu'], 'versioned layout must not be treated as legacy');
   const saved = TL.saveLayout(ctx, { right: ['menu', 'downloads'] });

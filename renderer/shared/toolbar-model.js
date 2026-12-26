@@ -3,11 +3,11 @@
   'use strict';
   const LEFT = ['back', 'forward', 'reload', 'home'];
   const RIGHT = [
-    'sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions',
-    'monitor', 'history', 'bookmarks', 'passwords', 'translate', 'split', 'menu', 'perf'
+    'sidebar', 'music', 'screenshot', 'downloads', 'extensions',
+    'history', 'bookmarks', 'passwords', 'translate', 'split', 'menu'
   ];
   const DEFAULT_LEFT = ['back', 'forward', 'reload', 'home'];
-  const DEFAULT_RIGHT = ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf'];
+  const DEFAULT_RIGHT = ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu'];
   const LAYOUT_VERSION = 2;
   const MIN_SIZE = 24;
   const MAX_SIZE = 48;
@@ -15,9 +15,9 @@
   const ALL = LEFT.concat(RIGHT);
   const ICON = {
     back: 'back', forward: 'forward', reload: 'reload', home: 'home',
-    sidebar: 'sidebar', music: 'music', game: 'game', screenshot: 'camera', downloads: 'download', extensions: 'puzzle',
-    monitor: 'activity', history: 'history', bookmarks: 'bookmark', passwords: 'key', translate: 'translate', split: 'layers',
-    menu: 'menu', perf: 'cpu'
+    sidebar: 'sidebar', music: 'music', screenshot: 'camera', downloads: 'download', extensions: 'puzzle',
+    history: 'history', bookmarks: 'bookmark', passwords: 'key', translate: 'translate', split: 'layers',
+    menu: 'menu'
   };
 
   function clampSize(value, fallback = DEFAULT_SIZE) {
@@ -30,7 +30,7 @@
     if (RIGHT.includes(id)) return 'right';
     return '';
   }
-  function keyFor(id) { return id === 'perf' ? 'toolbar.perf' : `toolbar.${id}`; }
+  function keyFor(id) { return `toolbar.${id}`; }
   function sanitizeList(raw, allowed, fallback) {
     if (!Array.isArray(raw)) return fallback.slice();
     const out = [];
@@ -55,15 +55,9 @@
   /** Normalize a raw settings.layout object into { left, right, sizes, size, version }. */
   function normalize(layout) {
     const l = layout && typeof layout === 'object' ? layout : {};
-    let rightRaw = l.toolbarItems;
-    if (!(Number(l.toolbarLayoutVersion) >= LAYOUT_VERSION)) {
-      const legacy = Array.isArray(rightRaw) ? rightRaw.slice() : DEFAULT_RIGHT.slice();
-      if (!legacy.includes('perf')) legacy.push('perf');
-      rightRaw = legacy;
-    }
     return {
       left: sanitizeList(l.toolbarLeft, LEFT, DEFAULT_LEFT),
-      right: sanitizeList(rightRaw, RIGHT, DEFAULT_RIGHT),
+      right: sanitizeList(l.toolbarItems, RIGHT, DEFAULT_RIGHT),
       sizes: sanitizeSizes(l.toolbarSizes),
       size: clampSize(l.toolbarSize, DEFAULT_SIZE),
       version: LAYOUT_VERSION

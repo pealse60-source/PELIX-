@@ -1,5 +1,5 @@
 'use strict';
-// Overlay-driven UI of a browser window: menus, context menus, panels, dialogs, prompts, HUD, password prompts.
+// Overlay-driven UI of a browser window: menus, context menus, panels, dialogs, prompts, password prompts.
 const { clipboard, shell, dialog } = require('electron');
 const { buildSearchUrl } = require('./url-utils');
 const { log } = require('./logger');
@@ -97,7 +97,6 @@ proto.openMainMenu = function (rect) {
     { id: 'bookmarks', label: t('menu.bookmarks'), icon: 'bookmark', shortcut: this._key('bookmarksManager') },
     { id: 'extensions', label: t('menu.extensions'), icon: 'puzzle' },
     { id: 'passwords', label: t('menu.passwords'), icon: 'key' },
-    { id: 'monitor', label: t('menu.monitor'), icon: 'activity', shortcut: this._key('monitor') },
     { separator: true },
     { id: 'view', label: t('menu.view'), icon: 'layout', submenu: [
       { id: 'toggleBookmarksBar', label: t('menu.bookmarksBar'), checked: !!s.layout.bookmarksBar },
@@ -128,7 +127,7 @@ proto.openMainMenu = function (rect) {
   ];
   const map = {
     newTab: 'newTab', newWindow: 'newWindow', newPrivate: 'newPrivate', history: 'history', downloads: 'downloads',
-    bookmarks: 'bookmarksManager', extensions: 'extensions', passwords: 'passwords', monitor: 'monitor', hotkeys: 'hotkeys',
+    bookmarks: 'bookmarksManager', extensions: 'extensions', passwords: 'passwords', hotkeys: 'hotkeys',
     clearData: 'settings:privacy', settings: 'settings', about: 'settings:about', exit: 'exit', screenshot: 'screenshot',
     pip: 'pip', translatePage: 'translatePage', splitView: 'splitView', fullscreen: 'fullscreen', zoomIn: 'zoomIn', zoomOut: 'zoomOut', zoomReset: 'zoomReset',
     toggleBookmarksBar: 'bookmarksBar', toggleMusicBar: 'musicBar', toggleSidebar: 'toggleSidebar', easySetup: 'easySetup'
@@ -494,41 +493,6 @@ proto.translateSelection = async function (tab, text, params) {
   }
 };
 
-// ── HUD ─────────────────────────────────────────────────────────
-proto.toggleHud = function (force) {
-  const want = force === undefined ? !(this.overlay && this.overlay.kind === 'hud') : !!force;
-  if (!want) { if (this.overlay && this.overlay.kind === 'hud') this.closeOverlay(); return false; }
-  if (this.overlay && this.overlay.kind === 'hud') return true;
-  if (this.overlay && this.overlay.modal) return false;
-  this.closeTransientOverlay();
-  const area = this._contentArea;
-  this.setOverlay('hud', {
-    anchor: { mode: 'hud', y: Math.max(8, area.y + 10) }, size: { width: 400, height: 640 },
-    focus: false, focusReturn: 'tab', persistent: true
-  });
-  try { this.app.monitor.setConsumer(`hud-${this.id}`, true); } catch (_) {}
-  return true;
-};
-
-proto._runHudCommand = function (cmd) {
-  const t = this.ctx;
-  switch (cmd.action) {
-    case 'close': this.closeOverlay(); break;
-    case 'music': t.music.command(cmd.music, { value: cmd.value }).then((r) => { if (!r.ok) this.setToast(r.error || '', 'error'); }).catch(() => {}); break;
-    case 'game': this.runAction('gameMode'); break;
-    case 'hud': this.runAction('gameHud'); break;
-    case 'tab': { const tab = this.tabs.get(cmd.id); if (tab) { this.closeOverlay(); this.activateTab(tab.id); } break; }
-    case 'openSettings': this.closeOverlay(); this.openInternal('settings', { hash: 'performance' }); break;
-    case 'sleepBackground': {
-      const c = this.tabs.all().filter((x) => !x.asleep && !this.paneTabIds().includes(x.id) && /^https?:/i.test(x.url));
-      Promise.all(c.map((x) => this.tabs.sleep(x.id, { reason: 'manual', force: true }))).then(() => this.setToast(this.ctx.t('hud.sleptToast', { count: c.length }))).catch(() => {});
-      break;
-    }
-    case 'capture': this.runAction('screenshot'); break;
-    default: break;
-  }
-};
-
 // ── Overlay command dispatch ────────────────────────────────────
 proto.handleOverlayCommand = async function (cmd) {
   if (!cmd || typeof cmd !== 'object' || this._closed) return;
@@ -564,7 +528,6 @@ proto.handleOverlayCommand = async function (cmd) {
         else if (cmd.action === 'close') this.closeOverlay();
         return;
       }
-      case 'hud:cmd': this._runHudCommand(cmd); return;
       case 'suggest:pick': {
         const items = (o.data && o.data.items) || [];
         const item = items[Number(cmd.index) || 0];

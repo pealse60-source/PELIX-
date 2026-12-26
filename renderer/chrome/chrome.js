@@ -15,7 +15,7 @@
   };
 
   const els = {
-    app: $('app'), wsList: $('wsList'), wsAdd: $('wsAdd'), flagPrivate: $('flagPrivate'), flagGame: $('flagGame'),
+    app: $('app'), wsList: $('wsList'), wsAdd: $('wsAdd'), flagPrivate: $('flagPrivate'),
     btnMax: $('btnMax'), tabbar: $('tabbar'), strip: $('tabstrip'), tabNew: $('tabNew'), winNew: $('winNew'), winNewMenu: $('winNewMenu'), winNewWrap: $('winNewWrap'), toolbar: $('toolbar'),
     tbLeft: $('tbLeft'), tbEditBar: $('tbEditBar'),
     btnBack: $('btnBack'), btnFwd: $('btnFwd'), btnReload: $('btnReload'), btnHome: $('btnHome'),
@@ -169,18 +169,15 @@
   const TB = {
     sidebar: { icon: 'sidebar', key: 'toolbar.sidebar', optional: true, action: 'toggleSidebar', active: (s) => !!(s.settings.layout.sidebar && s.settings.layout.sidebar.visible) },
     music: { icon: 'music', key: 'toolbar.music', action: 'musicBar', active: (s) => !!s.settings.layout.musicBar },
-    game: { icon: 'game', key: 'toolbar.game', game: true },
     screenshot: { icon: 'camera', key: 'toolbar.screenshot', optional: true, action: 'screenshot' },
     downloads: { icon: 'download', key: 'toolbar.downloads', panel: 'downloads', badge: (s) => (s.downloadsSummary && s.downloadsSummary.active) || 0 },
     extensions: { icon: 'puzzle', key: 'toolbar.extensions', panel: 'extensions', badge: (s) => s.extensionsCount || 0 },
-    monitor: { icon: 'activity', key: 'toolbar.monitor', optional: true, action: 'monitor' },
     menu: { icon: 'menu', key: 'toolbar.menu', panel: 'mainMenu' },
     history: { icon: 'history', key: 'toolbar.history', optional: true, action: 'history' },
     bookmarks: { icon: 'bookmark', key: 'toolbar.bookmarks', optional: true, action: 'bookmarksManager' },
     passwords: { icon: 'key', key: 'toolbar.passwords', optional: true, action: 'passwords' },
     translate: { icon: 'translate', key: 'toolbar.translate', optional: true, action: 'translatePage' },
-    split: { icon: 'layers', key: 'toolbar.split', optional: true, action: 'splitView' },
-    perf: { icon: 'cpu', key: 'toolbar.perf', perf: true }
+    split: { icon: 'layers', key: 'toolbar.split', optional: true, action: 'splitView' }
   };
   const TM = window.PGToolbar;
   const LEFT_BTN = { back: 'btnBack', forward: 'btnFwd', reload: 'btnReload', home: 'btnHome' };
@@ -251,50 +248,31 @@
       if (S.tbEdit) { el.classList.remove('disabled'); el.removeAttribute('disabled'); }
     }
 
-    // Right zone: rendered in the configured order; every item (including the performance chip) is customizable.
+    // Right zone: rendered in the configured order.
     let html = '';
     for (const id of lay.right) {
       const def = TB[id]; if (!def) continue;
       const size = TM.sizeOf(lay, id);
       if (size > maxSize) maxSize = size;
-      let cls = def.perf ? 'perf-chip' : 'tbtn';
-      let style = '';
-      let inner = '';
+      let cls = 'tbtn';
+      const style = `width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.31)}px`;
       let title = t(def.key);
-      if (def.perf) {
-        const p = st.perf || {}; const pid = p.activeProfile || 'normal';
-        const f = size / 32;
-        if (pid === 'max') cls += ' max';
-        if (S.compact >= 1) cls += ' slim';
-        style = `height:${Math.round(26 * f)}px;font-size:${(11.5 * f).toFixed(1)}px;padding:0 ${Math.round(10 * f)}px;border-radius:${Math.round(13 * f)}px;gap:${Math.max(2, Math.round(5 * f))}px`;
-        title = t('toolbar.perfChip', { profile: t(`perf.${pid}`), profileName: (st.profile && st.profile.name) || '' });
-        inner = `${icon('cpu', Math.round(14 * f))}<span>${esc(t(`perf.${pid}`))}</span>`;
-      } else {
-        if (def.optional) cls += ' optional';
-        // Keep the old adaptive hiding in narrow windows so the bar never overflows.
-        if (id === 'music' && S.compact >= 3) cls += ' hide-l3';
-        if (def.optional && S.compact >= 2) cls += ' hide-l2';
-        style = `width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.31)}px`;
-        inner = icon(tbIconName(id), Math.round(size * 0.53));
-        if (def.game) {
-          const g = st.game; const on = !!(g && g.active);
-          if (on) cls += ' game-on';
-          title = on ? t('toolbar.gameActive') : t('toolbar.game');
-        }
-        if (def.badge) {
-          const n = def.badge(st);
-          if (n > 0) inner += `<span class="bdg">${n > 99 ? '99+' : n}</span>`;
-        }
-        if (def.panel === 'downloads' && overlayKind === 'downloads') cls += ' active';
-        if (def.panel === 'extensions' && overlayKind === 'extensions') cls += ' active';
-        if (def.panel === 'mainMenu' && overlayKind === 'menu') cls += ' active';
-        if (def.action && def.active && def.active(st)) cls += ' active';
+      if (def.optional) cls += ' optional';
+      // Keep the old adaptive hiding in narrow windows so the bar never overflows.
+      if (id === 'music' && S.compact >= 3) cls += ' hide-l3';
+      if (def.optional && S.compact >= 2) cls += ' hide-l2';
+      let inner = icon(tbIconName(id), Math.round(size * 0.53));
+      if (def.badge) {
+        const n = def.badge(st);
+        if (n > 0) inner += `<span class="bdg">${n > 99 ? '99+' : n}</span>`;
       }
-      if (def.perf) cls += ' tbe-item';
-      else if (S.tbEdit) cls += ' tbe-item';
+      if (def.panel === 'downloads' && overlayKind === 'downloads') cls += ' active';
+      if (def.panel === 'extensions' && overlayKind === 'extensions') cls += ' active';
+      if (def.panel === 'mainMenu' && overlayKind === 'menu') cls += ' active';
+      if (def.action && def.active && def.active(st)) cls += ' active';
+      if (S.tbEdit) cls += ' tbe-item';
       if (S.tbEdit && S.tbSel === id) cls += ' sel';
-      const actAttr = def.perf ? 'data-act="perf"' : `data-act="tb" data-id="${esc(id)}"`;
-      html += `<button class="${cls}" ${actAttr} data-tb="${esc(id)}" draggable="${S.tbEdit ? 'true' : 'false'}" title="${esc(title)}" style="${style}">${inner}${tbEditBits(id)}</button>`;
+      html += `<button class="${cls}" data-act="tb" data-id="${esc(id)}" data-tb="${esc(id)}" draggable="${S.tbEdit ? 'true' : 'false'}" title="${esc(title)}" style="${style}">${inner}${tbEditBits(id)}</button>`;
     }
     els.tbActions.innerHTML = html;
 
@@ -518,11 +496,6 @@
     els.btnMax.title = t(st.app.isMaximized ? 'window.restore' : 'window.maximize');
     // Title bar flags
     els.flagPrivate.hidden = !st.app.isPrivate;
-    const g = st.game;
-    const gameOn = !!(g && g.active);
-    els.flagGame.hidden = !gameOn;
-    if (gameOn) els.flagGame.innerHTML = `${icon('game', 12)}<span>${esc(t('game.activeBadge', { profile: t(`perf.${(p => (p && p.id) || 'max')(g.currentProfile)}`) }))}</span>`;
-    els.app.classList.toggle('game-active', gameOn);
   }
 
   // ── Omnibox ───────────────────────────────────────────────────
@@ -722,11 +695,9 @@
     else if (msg.type === 'toolbar-edit') setTbEdit(msg.on !== false);
   }
 
-  // Interface sounds for chrome controls: plain buttons → click, tab/window buttons → tab,
-  // Game Mode toggle is muted here because the main process broadcasts gameOn/gameOff.
-  function uiSound(act, id) {
+  // Interface sounds for chrome controls: plain buttons → click, tab/window buttons → tab.
+  function uiSound(act) {
     const snd = window.PGSounds; if (!snd) return;
-    if (act === 'tb' && TB[id] && TB[id].game) return;
     snd.play((act === 'tab' || act === 'tab-close' || act === 'tab-new' || act === 'win-new') ? 'tab' : 'click');
   }
 
@@ -746,7 +717,7 @@
       const el = e.target.closest('[data-act]');
       if (!el || !els.app.contains(el)) return;
       const act = el.getAttribute('data-act'); const id = el.getAttribute('data-id') || '';
-      uiSound(act, id);
+      uiSound(act);
       switch (act) {
         case 'win': call('window', { cmd: el.getAttribute('data-cmd') }); break;
         case 'ws': call('tabs.action', { cmd: 'workspace.switch', id }); break;
@@ -764,12 +735,10 @@
         case 'shield': call('site.protection', {}); break;
         case 'tb': {
           const def = TB[id]; if (!def) break;
-          if (def.game) call('game', { cmd: 'toggle' });
-          else if (def.panel) call('panel', { kind: def.panel, rect: rectOf(el) });
+          if (def.panel) call('panel', { kind: def.panel, rect: rectOf(el) });
           else if (def.action) runAction(def.action);
           break;
         }
-        case 'perf': runAction('monitor'); break;
         case 'bm': call('bookmarks.open', { id }); break;
         case 'music': call('music', { action: el.getAttribute('data-cmd') }); break;
         case 'music-meta': { const cur = S.state && S.state.music && S.state.music.current; if (cur && cur.tabId) call('tabs.action', { cmd: 'activate', id: cur.tabId }); break; }
@@ -802,9 +771,8 @@
       else if (act === 'win-new' || act === 'win-menu') call('panel', { kind: 'windows', rect: rectOf(el) });
       else if (act === 'bm') call('bookmarks.menu', { id, x: e.clientX, y: e.clientY });
       else if (act === 'shield') { if (el.dataset.host) call('site.menu', { x: e.clientX, y: e.clientY }); else handled = false; }
-      else if (act === 'tb' && id === 'game') call('game', { cmd: 'menu', x: e.clientX, y: e.clientY });
       else handled = false;
-      // Anywhere else on the toolbar (buttons, perf chip, background) → toolbar menu (edit / reset / settings).
+      // Anywhere else on the toolbar (buttons, background) → toolbar menu (edit / reset / settings).
       if (!handled && e.target.closest && e.target.closest('#toolbar')) { call('toolbar.menu', { x: e.clientX, y: e.clientY }); handled = true; }
       if (handled) e.preventDefault();
     });

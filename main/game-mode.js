@@ -1,7 +1,8 @@
 'use strict';
-// Game Mode: Pelix.GameWatcher.exe detects fullscreen games (Win32 foreground window, no injection).
-// Entering Game Mode switches the performance profile, optionally sleeps background tabs, minimizes or
-// backgrounds the browser, pauses wallpaper animation and suspends site notifications. Exiting restores everything.
+// Game Mode is always enabled and cannot be turned off: Pelix.GameWatcher.exe detects
+// fullscreen games (Win32 foreground window, no injection), switches the performance profile,
+// optionally sleeps background tabs, pauses wallpaper animation and suspends site notifications.
+// It never minimizes or restores browser windows on its own.
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -25,16 +26,15 @@ class GameModeService {
     this.manual = false;
     this.active = false;
     this.manualProfile = '';
-    this.minimizedIds = [];
     this.notificationsSuspended = false;
     this.wallpaperPaused = false;
-    this.hudAuto = false;
     this.watcherError = '';
     this.trigger = '';
   }
 
   get settings() { return this.ctx.settings; }
-  get enabled() { return !!this.settings.get('modules.gameMode', true); }
+  // Game Mode is a core always-on service; settings can no longer disable it.
+  get enabled() { return true; }
   get helperPath() { return path.join(this.app.appRoot, 'helpers', 'bin', 'Pelix.GameWatcher.exe'); }
 
   bindings() {
@@ -49,7 +49,6 @@ class GameModeService {
   }
 
   _desiredKey() {
-    if (!this.enabled || !this.settings.get('gameMode.autoDetect', true)) return 'off';
     return `on:${this._watchlist().join(';')}`;
   }
 
@@ -165,6 +164,7 @@ class GameModeService {
 
   _enter() {
     const perf = this.app.perf;
+    const wm = this.app.windows;
     this.active = true;
     this.trigger = this.manual && !this.detectedGame ? 'manual' : (this.manual ? 'manual+auto' : 'auto');
     let target;
@@ -180,34 +180,8 @@ class GameModeService {
       perf.sleepBackgroundForGame().then(() => this._broadcast()).catch(() => {});
     }
 
-    // Window behavior for automatically detected games.
-    this.minimizedIds = [];
-    const behavior = this.settings.get('gameMode.behavior', 'minimize');
-    const wm = this.app.windows;
-    if (this.detectedGame && wm) {
-      for (const c of wm.controllers.values()) {
-        if (c._closed || c.win.isDestroyed()) continue;
-        try {
-          if (behavior === 'minimize') {
-            if (!c.win.isMinimized()) { this.minimizedIds.push(c.id); c.win.minimize(); }
-          } else if (behavior === 'background') {
-            c.win.blur();
-          }
-        } catch (_) {}
-      }
-    }
-
-    // Game HUD inside browser windows (not over the game).
-    this.hudAuto = false;
-    if (this.settings.get('modules.monitor', true) && wm) {
-      for (const c of wm.controllers.values()) {
-        if (c._closed) continue;
-        const had = c.overlay && c.overlay.kind === 'hud';
-        if (!had) {
-          try { c.toggleHud(true); this.hudAuto = true; } catch (_) {}
-        }
-      }
-    }
+    // Never minimize, blur or restore browser windows automatically: exiting a game must leave
+    // the PELIX window exactly where the user had it.
     log().info('Game Mode entered', { trigger: this.trigger, profile: target, game: this.detectedGame ? this.detectedGame.process : '' });
     this._broadcast();
     try { if (wm) wm.broadcastSound('gameOn'); } catch (_) {}
@@ -217,22 +191,6 @@ class GameModeService {
     const perf = this.app.perf;
     const wm = this.app.windows;
     this.active = false;
-    if (wm) {
-      for (const id of this.minimizedIds) {
-        const c = wm.controllers.get(id);
-        if (c && !c._closed && !c.win.isDestroyed()) {
-          try { if (c.win.isMinimized()) c.win.restore(); } catch (_) {}
-        }
-      }
-      if (this.hudAuto) {
-        for (const c of wm.controllers.values()) {
-          if (c._closed) continue;
-          if (c.overlay && c.overlay.kind === 'hud') { try { c.toggleHud(false); } catch (_) {} }
-        }
-      }
-    }
-    this.minimizedIds = [];
-    this.hudAuto = false;
     this.notificationsSuspended = false;
     this.wallpaperPaused = false;
     if (perf) perf.exitGame();
@@ -242,38 +200,18 @@ class GameModeService {
     try { if (wm) wm.broadcastSound('gameOff'); } catch (_) {}
   }
 
-  /** Manual toggle from hotkey/toolbar/menu. */
-  toggleManual() {
-    if (!this.enabled) return { ok: false, error: this.ctx.t('game.disabled') };
-    this.manual = !this.manual;
-    if (!this.manual) this.manualProfile = '';
-    this._recompute();
-    return { ok: true, active: this.active };
-  }
-
   setManual(active) {
-    if (!this.enabled) return { ok: false, error: this.ctx.t('game.disabled') };
     this.manual = !!active;
     if (!this.manual) this.manualProfile = '';
     this._recompute();
     return { ok: true, active: this.active };
   }
 
-  setManualProfile(profileId) {
-    if (!PROFILE_IDS.includes(profileId)) return { ok: false, error: 'Неизвестный профиль' };
-    this.manualProfile = profileId;
-    if (this.active && this.app.perf) {
-      this.app.perf.enterGame(profileId);
-      this._broadcast();
-    }
-    return { ok: true };
-  }
-
   state() {
     const perf = this.app.perf;
     const current = perf ? perf.activeProfile() : null;
     return {
-      enabled: this.enabled,
+      enabled: true,
       active: this.active,
       manual: this.manual,
       trigger: this.trigger,
@@ -281,17 +219,13 @@ class GameModeService {
       boundProfile: this.detectedGame ? this._profileForGame(this.detectedGame) : '',
       manualProfile: this.manualProfile,
       defaultProfile: this.settings.get('gameMode.defaultProfile', 'max'),
-      behavior: this.settings.get('gameMode.behavior', 'minimize'),
-      autoDetect: !!this.settings.get('gameMode.autoDetect', true),
       extraSleep: !!this.settings.get('gameMode.extraSleep', true),
       notificationsSuspended: this.notificationsSuspended,
       wallpaperPaused: this.wallpaperPaused,
       watcherRunning: !!this.proc,
       watcherError: this.watcherError,
       bindings: this.bindings(),
-      currentProfile: current ? { id: current.id, titleKey: current.titleKey || `perf.${current.id}`, sleepAfterMinutes: current.sleepAfterMinutes, backgroundThrottling: current.backgroundThrottling !== false, sleepOnMemoryPercent: current.sleepOnMemoryPercent, maxBackgroundTabs: current.maxBackgroundTabs, gameExtraSleep: !!current.gameExtraSleep } : null,
-      minimizedWindows: this.minimizedIds.length,
-      hudAuto: this.hudAuto
+      currentProfile: current ? { id: current.id, titleKey: current.titleKey || `perf.${current.id}`, sleepAfterMinutes: current.sleepAfterMinutes, backgroundThrottling: current.backgroundThrottling !== false, sleepOnMemoryPercent: current.sleepOnMemoryPercent, maxBackgroundTabs: current.maxBackgroundTabs, gameExtraSleep: !!current.gameExtraSleep } : null
     };
   }
 

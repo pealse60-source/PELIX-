@@ -74,8 +74,7 @@ class AppProfileContext extends ProfileContext {
     if (p === 'layout.autoGroupBySite' && v) {
       for (const c of this.app.windows.controllersForContext(this)) c.tabs.applyAutoGroupAll();
     }
-    if (p === 'modules.monitor' && this.app.monitor) this.app.monitor.moduleChanged();
-    if ((p === 'modules.gameMode' || p.startsWith('gameMode.') || p === 'performance.gameBindings') && this.app.game) this.app.game.configure();
+    if ((p.startsWith('gameMode.') || p === 'performance.gameBindings') && this.app.game) this.app.game.configure();
     if (p === 'window') { /* no-op */ }
     this._bump();
   }

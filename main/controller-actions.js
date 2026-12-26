@@ -174,7 +174,6 @@ proto.runAction = async function (action, opts = {}) {
     case 'settings:about': this.openInternal('settings', { hash: 'about' }); return;
     case 'hotkeys': this.openInternal('settings', { hash: 'hotkeys' }); return;
     case 'passwords': this.openInternal('passwords'); return;
-    case 'monitor': this.openInternal('monitor'); return;
     case 'musicBar':
       settings.set('layout.musicBar', !settings.get('layout.musicBar', true), { immediate: true });
       return;
@@ -182,17 +181,6 @@ proto.runAction = async function (action, opts = {}) {
       // Bring the tab that currently owns the music state to the front (new tab player widget).
       const cur = this.ctx.music && this.ctx.music.state().current;
       if (cur && cur.tabId && this.tabs.get(cur.tabId)) this.activateTab(cur.tabId);
-      return;
-    }
-    case 'gameMode': {
-      if (!this.app.game) return;
-      const res = this.app.game.toggleManual();
-      if (res && res.ok === false && res.error) this.setToast(res.error, 'error');
-      return;
-    }
-    case 'gameHud': {
-      if (!settings.get('modules.monitor', true)) { this.setToast(t('hud.monitorOff'), 'error'); return; }
-      this.toggleHud();
       return;
     }
     case 'screenshot': await this.captureScreenshot(); return;

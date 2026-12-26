@@ -157,8 +157,7 @@ async function main() {
       assert.equal(/\[object /.test(text), false, 'found: ' + (text.match(/\[object [^\]]+\]/) || [''])[0]);
       assert.equal(/\[object /.test(await evaluate(`document.getElementById('nt').innerHTML`)), false);
     });
-    await check('newtab widgets show live data', async () => {
-      const live = await waitFor(`/\\d+%/.test([...document.querySelectorAll('#ntWMon .nt-met-val')].map((e) => e.textContent).join(' '))`, 12000);
+    await check('newtab hero, wordmark and music widget render (no load/game widgets)', async () => {
       const info = await evaluate(`(() => {
         const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
         const disc = document.querySelector('.nt-ecl-disc'); const word = document.querySelector('.nt-wordmark .pelix-word'); const eye = document.querySelector('.nt-eclipse');
@@ -168,12 +167,16 @@ async function main() {
           return { len: Math.round(p.getTotalLength()), sw: parseFloat(getComputedStyle(p).strokeWidth) || 0, units: grad ? grad.getAttribute('gradientUnits') : '', tag: grad ? grad.tagName.toLowerCase() : '' };
         });
         return { nav: document.querySelectorAll('.nt-nav-item').length, banner: (document.querySelector('.nt-banner-title') || {}).textContent,
-          slogan: !!document.querySelector('.nt-banner-slogan'), mon: document.getElementById('ntWMon').innerText, game: document.getElementById('ntWGame').innerText, music: document.getElementById('ntWMusic').innerText,
+          slogan: !!document.querySelector('.nt-banner-slogan'), music: document.getElementById('ntWMusic').innerText,
+          widgets: !!document.getElementById('ntWidgets'), mon: !!document.getElementById('ntWMon'), game: !!document.getElementById('ntWGame'),
           svc: document.querySelectorAll('.nt-mu-svc').length, imgs: [...document.querySelectorAll('.nt-brand img')].map((i) => i.complete && i.naturalWidth > 0), wmSvg: !!document.querySelector('#ntWordmark svg'),
           bg: getComputedStyle(document.getElementById('ntBg')).backgroundImage, disc: r(disc), word: r(word), eye: r(eye), letters };
       })()`);
-      assert.equal(info.nav, 8, 'navigation rail items');
+      assert.equal(info.nav, 7, 'navigation rail items');
       assert.equal(info.banner, 'PELIX');
+      assert.equal(info.widgets, false, 'right widget column must be removed');
+      assert.equal(info.mon, false, 'monitor widget must be removed');
+      assert.equal(info.game, false, 'game widget must be removed');
       // Slogans were removed; the hero is the small eclipse disc above the PELIX wordmark (not a giant pupil over it).
       assert.equal(info.slogan, false, 'hero slogan must be gone');
       assert.ok(info.disc && info.word && info.eye, 'eclipse disc and wordmark must exist');
@@ -183,10 +186,6 @@ async function main() {
       assert.ok(info.letters.every((l) => l.len > 40 && l.sw > 0 && l.tag === 'lineargradient' && l.units === 'userSpaceOnUse'), 'every letter including I must be painted: ' + JSON.stringify(info.letters));
       assert.ok(info.disc.w <= info.eye.w * 0.3, `pupil disc must stay small relative to the eye (disc ${info.disc.w}, eye ${info.eye.w})`);
       assert.ok(info.disc.bottom <= info.word.top + 1, `pupil disc must not cover the wordmark (disc bottom ${info.disc.bottom}, word top ${info.word.top})`);
-      assert.ok(live, 'live monitor samples did not arrive');
-      assert.match(info.mon, /%/, 'monitor widget should show a percentage');
-      assert.match(info.mon, /NVIDIA|Видеокарта|GPU/);
-      assert.match(info.game, /Игровой режим/);
       assert.match(info.music, /Музыка/);
       assert.equal(info.svc, 4, 'four music service buttons in the empty state');
       assert.ok(info.imgs.length >= 1 && info.imgs.every(Boolean), 'brand images must load');
@@ -218,28 +217,6 @@ async function main() {
       assert.equal(r.moreOpen, true); assert.equal(r.moreItems, 5); assert.equal(r.menuInView, true); assert.equal(r.moreClosed, true);
       assert.equal(r.engOpen, true); assert.ok(r.engOptions.length >= 4); assert.notEqual(r.engPicked, 'Google');
       assert.equal(r.tileDialog, true); assert.equal(r.tileFields, 2); assert.equal(r.tileDialogClosed, true);
-    });
-    await check('newtab game widget toggles manual mode and profile', async () => {
-      const r = await evaluate(`(async () => {
-        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-        const q = (s) => document.querySelector(s);
-        const gameBtn = () => q('#ntWGame .nt-switch');
-        const out = { before: gameBtn().getAttribute('aria-checked') };
-        gameBtn().click(); await sleep(700);
-        out.on = gameBtn().getAttribute('aria-checked'); out.statusOn = q('#ntWGame .nt-w-pill').textContent.trim();
-        const sel = q('#ntWGame select'); out.options = [...sel.options].map((o) => o.textContent); sel.value = 'normal'; sel.dispatchEvent(new Event('change', { bubbles: true })); await sleep(600);
-        out.profile = q('#ntWGame select').value;
-        const sel2 = q('#ntWGame select'); sel2.value = 'max'; sel2.dispatchEvent(new Event('change', { bubbles: true })); await sleep(600);
-        gameBtn().click(); await sleep(700);
-        out.off = gameBtn().getAttribute('aria-checked'); out.statusOff = q('#ntWGame .nt-w-pill').textContent.trim();
-        return out;
-      })()`);
-      assert.equal(r.before, 'false', 'manual game mode starts off');
-      assert.equal(r.on, 'true', 'switch turns manual game mode on');
-      assert.equal(r.statusOn, 'Активен');
-      assert.ok(r.options.every((x) => !/object/i.test(x)) && r.options.length === 4, 'profile labels: ' + r.options.join(', '));
-      assert.equal(r.profile, 'normal');
-      assert.equal(r.off, 'false', 'second click turns manual game mode off'); assert.equal(r.statusOff, 'Не активен');
     });
     await check('interface sounds are wired to settings (play, mute, module gate)', async () => {
       const r = await evaluate(`(async () => {
@@ -342,7 +319,6 @@ async function main() {
       ['history', /История/, 'История — PELIX'],
       ['bookmarks', /Закладки/, 'Закладки — PELIX'],
       ['downloads', /Загрузки/, 'Загрузки — PELIX'],
-      ['monitor', /Монитор системы/, 'Монитор системы — PELIX'],
       ['passwords', /парол/, 'Пароли — PELIX'],
       ['blocked', /заблокирован/, 'Опасный сайт заблокирован — PELIX'],
       ['error', /Не удалось открыть/, 'Не удалось открыть страницу — PELIX']
@@ -416,21 +392,21 @@ async function main() {
     await check('navigating back to newtab works', async () => {
       logs = [];
       await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
-      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-item').length === 8`));
+      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-item').length === 7`));
       await screenshot('newtab-after-pages.png');
       assert.deepEqual(logs, []);
     });
 
     // ── New tab rail customization ────────────────────────────────
     await check('newtab rail: layout IPC reorders, resizes, hides and resets buttons', async () => {
-      const saved = await evaluate(`window.pelix.call('newtab.layout', { main: ['history', 'bookmarks', 'monitor', 'newtab'], foot: ['settings', 'downloads', 'more'], sizes: { newtab: 60, settings: 10, more: 99, bogus: 50 }, size: 20 })`);
+      const saved = await evaluate(`window.pelix.call('newtab.layout', { main: ['history', 'bookmarks', 'downloads', 'newtab'], foot: ['settings', 'passwords', 'more'], sizes: { newtab: 60, settings: 10, more: 99, bogus: 50 }, size: 20 })`);
       assert.equal(saved.ok, true);
-      assert.deepEqual(saved.layout.main, ['history', 'bookmarks', 'monitor', 'newtab']);
-      assert.deepEqual(saved.layout.foot, ['settings', 'downloads', 'more']);
+      assert.deepEqual(saved.layout.main, ['history', 'bookmarks', 'downloads', 'newtab']);
+      assert.deepEqual(saved.layout.foot, ['settings', 'passwords', 'more']);
       assert.deepEqual(saved.layout.sizes, { newtab: 60, settings: 32, more: 64 });
       assert.equal(saved.layout.size, 32);
       assert.equal(saved.layout.version, 1);
-      assert.ok(await waitFor(`(() => { const a = [...document.querySelectorAll('.nt-nav-items [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); const f = [...document.querySelectorAll('.nt-nav-foot [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); return a.join() === 'history,bookmarks,monitor,newtab' && f.join() === 'settings,downloads,more'; })()`, 6000), 'new tab rail did not follow the saved layout');
+      assert.ok(await waitFor(`(() => { const a = [...document.querySelectorAll('.nt-nav-items [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); const f = [...document.querySelectorAll('.nt-nav-foot [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); return a.join() === 'history,bookmarks,downloads,newtab' && f.join() === 'settings,passwords,more'; })()`, 6000), 'new tab rail did not follow the saved layout');
       const info = await evaluate(`(() => { const w = (id) => Math.round(document.querySelector('#ntNav [data-nt-id="' + id + '"]').getBoundingClientRect().width); const a = [...document.querySelectorAll('.nt-nav-items [data-nt-id]')].map((e) => e.getAttribute('data-nt-id')); return { history: w('history'), newtab: w('newtab'), downloads: w('downloads'), settings: w('settings'), more: w('more'), domMain: a }; })()`);
       assert.equal(info.newtab, 60, 'per-button size applies to the rail button');
       assert.equal(info.downloads, 32, 'global rail size applies to buttons without a custom size');
@@ -439,19 +415,19 @@ async function main() {
       const y = await evaluate(`(() => { const m = document.querySelector('#ntNav [data-nt-id="history"]').getBoundingClientRect(); const h = document.querySelector('#ntNav [data-nt-id="newtab"]').getBoundingClientRect(); return { mTop: Math.round(m.top), hTop: Math.round(h.top) }; })()`);
       assert.ok(y.mTop < y.hTop, 'rail buttons must follow layout order vertically');
       const st = await evaluate(`window.pelix.call('state.get')`);
-      assert.deepEqual(st.state.settings.layout.newtabMain, ['history', 'bookmarks', 'monitor', 'newtab']);
-      assert.deepEqual(st.state.settings.layout.newtabFoot, ['settings', 'downloads', 'more']);
+      assert.deepEqual(st.state.settings.layout.newtabMain, ['history', 'bookmarks', 'downloads', 'newtab']);
+      assert.deepEqual(st.state.settings.layout.newtabFoot, ['settings', 'passwords', 'more']);
       assert.deepEqual(st.state.settings.layout.newtabSizes, { newtab: 60, settings: 32, more: 64 });
       assert.equal(st.state.settings.layout.newtabSize, 32);
       const reset = await evaluate(`window.pelix.call('newtab.layout', { reset: true })`);
-      assert.deepEqual(reset.layout.main, ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.deepEqual(reset.layout.main, ['newtab', 'history', 'bookmarks', 'downloads', 'passwords']);
       assert.deepEqual(reset.layout.foot, ['settings', 'more']);
       assert.deepEqual(reset.layout.sizes, {});
       assert.equal(reset.layout.size, 44);
-      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-items [data-nt-id]').length === 6 && document.querySelectorAll('.nt-nav-foot [data-nt-id]').length === 2 && Math.round(document.querySelector('#ntNav [data-nt-id="newtab"]').getBoundingClientRect().width) === 44`, 6000), 'new tab rail did not reset to defaults');
+      assert.ok(await waitFor(`document.querySelectorAll('.nt-nav-items [data-nt-id]').length === 5 && document.querySelectorAll('.nt-nav-foot [data-nt-id]').length === 2 && Math.round(document.querySelector('#ntNav [data-nt-id="newtab"]').getBoundingClientRect().width) === 44`, 6000), 'new tab rail did not reset to defaults');
     });
 
-    await check('newtab rail: edit mode selects, resizes, hides, adds, drags, resizes by grip, toggles blocks and resets', async () => {
+    await check('newtab rail: edit mode selects, resizes, hides, adds, drags, resizes by grip and resets', async () => {
       const r = await evaluate(`(async () => {
         const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
         const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
@@ -496,27 +472,18 @@ async function main() {
         for (let i = 0; i < 30; i++) { await sleep(100); const ids = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id')); if (ids[2] === 'more') break; }
         out.mainAfterCross = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
         out.footAfterCross = qa('.nt-nav-foot [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
-        // Resize "monitor" with the corner grip up to the 64 px clamp.
-        const grip = q('#ntNav [data-nt-id="monitor"] .nte-grip');
+        // Resize "downloads" with the corner grip up to the 64 px clamp.
+        const grip = q('#ntNav [data-nt-id="downloads"] .nte-grip');
         const gr = grip.getBoundingClientRect(); const sx = gr.left + 4, sy = gr.top + 4;
         grip.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sx, clientY: sy }));
         window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: sx + 60, clientY: sy + 60 }));
         await sleep(120);
         window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: sx + 60, clientY: sy + 60 }));
-        for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('#ntNav [data-nt-id="monitor"]').getBoundingClientRect().width) === 64) break; }
-        out.monitorW = Math.round(q('#ntNav [data-nt-id="monitor"]').getBoundingClientRect().width);
-        // Toggle the widgets block off and on from the edit bar.
-        out.widgetsBefore = !q('#ntWidgets').hidden && !q('#ntWMusic').hidden;
-        q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').click();
-        for (let i = 0; i < 30; i++) { await sleep(100); if (q('#ntWidgets').hidden) break; }
-        out.widgetsHidden = q('#ntWidgets').hidden && q('#ntWMusic').hidden;
-        out.toggleOff = q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').getAttribute('aria-pressed');
-        q('#ntEditBar [data-nte="block"][data-block="showWidgets"]').click();
-        for (let i = 0; i < 30; i++) { await sleep(100); if (!q('#ntWidgets').hidden) break; }
-        out.widgetsBack = !q('#ntWidgets').hidden && !q('#ntWMusic').hidden;
+        for (let i = 0; i < 30; i++) { await sleep(100); if (Math.round(q('#ntNav [data-nt-id="downloads"]').getBoundingClientRect().width) === 64) break; }
+        out.downloadsW = Math.round(q('#ntNav [data-nt-id="downloads"]').getBoundingClientRect().width);
         await sleep(250);
         const st = await window.pelix.call('state.get');
-        out.layout = st.state.settings.layout; out.showWidgets = st.state.settings.startPage.showWidgets;
+        out.layout = st.state.settings.layout;
         q('#ntEditBar [data-nte="reset"]').click();
         for (let i = 0; i < 30; i++) { await sleep(100); const f = qa('.nt-nav-foot [data-nt-id]').map((e) => e.getAttribute('data-nt-id')); if (f.join() === 'settings,more') break; }
         out.resetMain = qa('.nt-nav-items [data-nt-id]').map((e) => e.getAttribute('data-nt-id'));
@@ -529,29 +496,24 @@ async function main() {
       })()`);
       assert.equal(r.menuEdit, true, 'More menu must offer the edit entry');
       assert.equal(r.editBar, true); assert.equal(r.editing, true);
-      assert.equal(r.xCount, 8, 'hide handles for all 8 rail buttons');
-      assert.equal(r.gripCount, 8, 'resize grips for all 8 rail buttons');
-      assert.deepEqual(r.toggles, ['showClock', 'showDate', 'showWeather', 'showWorkspaces', 'showWidgets']);
+      assert.equal(r.xCount, 7, 'hide handles for all 7 rail buttons');
+      assert.equal(r.gripCount, 7, 'resize grips for all 7 rail buttons');
+      assert.deepEqual(r.toggles, ['showClock', 'showDate', 'showWeather', 'showWorkspaces']);
       assert.deepEqual(r.sel, ['history']);
       assert.match(r.selInfoBefore, /44/);
       assert.equal(r.historyW, 45, '+ button bumps the selected rail button by 1 px');
-      assert.deepEqual(r.mainAfterHide, ['newtab', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.deepEqual(r.mainAfterHide, ['newtab', 'bookmarks', 'downloads', 'passwords']);
       assert.equal(r.addHasHistory, true);
-      assert.deepEqual(r.mainAfterAdd, ['newtab', 'bookmarks', 'downloads', 'monitor', 'passwords', 'history']);
-      assert.deepEqual(r.mainAfterDrag, ['bookmarks', 'newtab', 'downloads', 'monitor', 'passwords', 'history']);
-      assert.deepEqual(r.mainAfterCross, ['bookmarks', 'newtab', 'more', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.deepEqual(r.mainAfterAdd, ['newtab', 'bookmarks', 'downloads', 'passwords', 'history']);
+      assert.deepEqual(r.mainAfterDrag, ['bookmarks', 'newtab', 'downloads', 'passwords', 'history']);
+      assert.deepEqual(r.mainAfterCross, ['bookmarks', 'newtab', 'more', 'downloads', 'passwords', 'history']);
       assert.deepEqual(r.footAfterCross, ['settings']);
-      assert.equal(r.monitorW, 64, 'grip resizes up to the 64 px clamp');
-      assert.equal(r.widgetsBefore, true);
-      assert.equal(r.widgetsHidden, true, 'toggling widgets hides the widget column and music block');
-      assert.equal(r.toggleOff, 'false');
-      assert.equal(r.widgetsBack, true);
-      assert.deepEqual(r.layout.newtabMain, ['bookmarks', 'newtab', 'more', 'downloads', 'monitor', 'passwords', 'history']);
+      assert.equal(r.downloadsW, 64, 'grip resizes up to the 64 px clamp');
+      assert.deepEqual(r.layout.newtabMain, ['bookmarks', 'newtab', 'more', 'downloads', 'passwords', 'history']);
       assert.deepEqual(r.layout.newtabFoot, ['settings']);
-      assert.deepEqual(r.layout.newtabSizes, { history: 45, monitor: 64 });
+      assert.deepEqual(r.layout.newtabSizes, { history: 45, downloads: 64 });
       assert.equal(r.layout.newtabSize, 44);
-      assert.equal(r.showWidgets, true);
-      assert.deepEqual(r.resetMain, ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+      assert.deepEqual(r.resetMain, ['newtab', 'history', 'bookmarks', 'downloads', 'passwords']);
       assert.deepEqual(r.resetFoot, ['settings', 'more']);
       assert.equal(r.resetW, 44);
       assert.equal(r.stillEditing, true, 'reset keeps the edit bar open');
@@ -564,7 +526,7 @@ async function main() {
 
     await check('newtab rail: ?edit=1 opens edit mode and Escape closes it', async () => {
       await navigate('pelix://newtab/?edit=1', `location.search === '?edit=1' && !!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
-      assert.ok(await waitFor(`!document.getElementById('ntEditBar').hidden && document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 8`), '?edit=1 must open edit mode');
+      assert.ok(await waitFor(`!document.getElementById('ntEditBar').hidden && document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 7`), '?edit=1 must open edit mode');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
       assert.ok(await waitFor(`document.getElementById('ntEditBar').hidden && !document.getElementById('nt').classList.contains('nt-editing') && document.querySelectorAll('#ntNav .nte-grip').length === 0`), 'Escape must close edit mode');
       await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
@@ -620,23 +582,23 @@ async function main() {
     try {
       await csend('Runtime.enable'); await csend('Log.enable');
 
-      await check('chrome toolbar: defaults render nav buttons, toolbar items and the perf chip', async () => {
+      await check('chrome toolbar: defaults render nav buttons and toolbar items (no game/monitor/perf)', async () => {
         const info = await ceval(`(() => {
           const ids = (sel) => [...document.querySelectorAll(sel)].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb'));
           return { left: ids('#tbLeft [data-tb]'), right: ids('#tbActions [data-tb]'), editBar: !document.getElementById('tbEditBar').hidden, model: !!window.PGToolbar, h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height) };
         })()`);
         assert.deepEqual(info.left, ['back', 'forward', 'reload', 'home']);
-        assert.deepEqual(info.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.deepEqual(info.right, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
         assert.equal(info.editBar, false, 'edit bar starts hidden');
         assert.equal(info.model, true, 'shared toolbar model is loaded');
         assert.ok(info.h >= 40, 'toolbar has its normal height (' + info.h + ')');
       });
 
       await check('chrome toolbar: layout IPC reorders both zones, resizes and hides buttons', async () => {
-        const saved = await ceval(`window.pelixChrome.call('toolbar.layout', { left: ['home','back','reload'], right: ['perf','menu','music','downloads'], sizes: { home: 42, music: 44 }, size: 30 })`);
+        const saved = await ceval(`window.pelixChrome.call('toolbar.layout', { left: ['home','back','reload'], right: ['extensions','menu','music','downloads'], sizes: { home: 42, music: 44 }, size: 30 })`);
         assert.equal(saved.ok, true);
         assert.deepEqual(saved.layout.left, ['home', 'back', 'reload']);
-        assert.deepEqual(saved.layout.right, ['perf', 'menu', 'music', 'downloads']);
+        assert.deepEqual(saved.layout.right, ['extensions', 'menu', 'music', 'downloads']);
         assert.ok(await cwait(`(() => { const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); return l[0] === 'home' && l.length === 3 && document.querySelectorAll('#tbActions [data-tb]').length === 4; })()`), 'toolbar DOM did not apply the saved layout');
         const info = await ceval(`(() => {
           const r = (e) => { const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left) }; };
@@ -644,7 +606,7 @@ async function main() {
           return { left: l.map((e) => ({ id: e.getAttribute('data-tb'), ...r(e) })), right: [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => ({ id: e.getAttribute('data-tb'), ...r(e) })), h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height), layout: null };
         })()`);
         assert.deepEqual(info.left.map((x) => x.id), ['home', 'back', 'reload']);
-        assert.deepEqual(info.right.map((x) => x.id), ['perf', 'menu', 'music', 'downloads']);
+        assert.deepEqual(info.right.map((x) => x.id), ['extensions', 'menu', 'music', 'downloads']);
         assert.equal(info.left[0].w, 42); assert.equal(info.left[1].w, 30); assert.equal(info.left[2].w, 30);
         assert.ok(info.left[0].x < info.left[1].x && info.left[1].x < info.left[2].x, 'left buttons must follow layout order');
         assert.equal(info.right[1].w, 30, 'menu uses global size 30');
@@ -652,7 +614,7 @@ async function main() {
         assert.ok(info.h >= 54, 'toolbar grows for the 44px button (' + info.h + ')');
         const st = await ceval(`window.pelixChrome.call('state.get')`);
         assert.deepEqual(st.state.settings.layout.toolbarLeft, ['home', 'back', 'reload']);
-        assert.deepEqual(st.state.settings.layout.toolbarItems, ['perf', 'menu', 'music', 'downloads']);
+        assert.deepEqual(st.state.settings.layout.toolbarItems, ['extensions', 'menu', 'music', 'downloads']);
         assert.deepEqual(st.state.settings.layout.toolbarSizes, { home: 42, music: 44 });
         assert.equal(st.state.settings.layout.toolbarSize, 30);
         assert.equal(st.state.settings.layout.toolbarLayoutVersion, 2);
@@ -712,31 +674,31 @@ async function main() {
         assert.match(r.selInfoBefore, /44/);
         assert.match(r.selInfo, /45/);
         assert.equal(r.musicW, 45, '+ button bumps the selected button by 1px');
-        assert.deepEqual(r.rightAfterHide, ['perf', 'menu', 'downloads']);
+        assert.deepEqual(r.rightAfterHide, ['extensions', 'menu', 'downloads']);
         assert.equal(r.addHasMusic, true);
-        assert.deepEqual(r.rightAfterAdd, ['perf', 'menu', 'downloads', 'music']);
+        assert.deepEqual(r.rightAfterAdd, ['extensions', 'menu', 'downloads', 'music']);
         assert.deepEqual(r.leftAfterDrag, ['back', 'home', 'reload']);
         assert.equal(r.homeW, 48, 'grip resizes up to the 48px clamp');
         assert.deepEqual(r.layout.toolbarLeft, ['back', 'home', 'reload']);
-        assert.deepEqual(r.layout.toolbarItems, ['perf', 'menu', 'downloads', 'music']);
+        assert.deepEqual(r.layout.toolbarItems, ['extensions', 'menu', 'downloads', 'music']);
         assert.deepEqual(r.layout.toolbarSizes, { home: 48, music: 45 });
         // Reset from the on-bar edit bar restores defaults, then Done closes edit mode.
         const done = await ceval(`(async () => {
           const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
           document.querySelector('#tbEditBar [data-tbe="reset"]').click();
-          for (let i = 0; i < 30; i++) { await sleep(100); const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); if (l.join() === 'back,forward,reload,home' && document.querySelectorAll('#tbActions [data-tb]').length === 9) break; }
+          for (let i = 0; i < 30; i++) { await sleep(100); const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); if (l.join() === 'back,forward,reload,home' && document.querySelectorAll('#tbActions [data-tb]').length === 6) break; }
           document.querySelector('#tbEditBar [data-tbe="done"]').click(); await sleep(150);
           return { left: [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')), right: [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb')), editing: document.getElementById('toolbar').classList.contains('tb-editing'), editBar: !document.getElementById('tbEditBar').hidden };
         })()`);
         assert.deepEqual(done.left, ['back', 'forward', 'reload', 'home']);
-        assert.deepEqual(done.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
+        assert.deepEqual(done.right, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
         assert.equal(done.editing, false);
         assert.equal(done.editBar, false);
       });
 
       await check('settings toolbar editor: WYSIWYG drag/hide/add/reset syncs to the real toolbar', async () => {
         logs = [];
-        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 13`, 10000);
+        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 15`, 10000);
         const init = await evaluate(`(() => ({
           left: [...document.querySelectorAll('.tbx [data-tbx-zone="left"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')),
           right: [...document.querySelectorAll('.tbx [data-tbx-zone="right"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')),
@@ -747,8 +709,8 @@ async function main() {
         }))()`);
         assert.equal(init.err, '');
         assert.deepEqual(init.left, ['back', 'forward', 'reload', 'home']);
-        assert.deepEqual(init.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
-        assert.equal(init.omni, true); assert.equal(init.grips, 13); assert.equal(init.xs, 13);
+        assert.deepEqual(init.right, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
+        assert.equal(init.omni, true); assert.equal(init.grips, 10, 'grips for 4 left + 6 default right buttons'); assert.equal(init.xs, 10);
         assert.deepEqual(init.hiddenIds, ['history', 'bookmarks', 'passwords', 'translate', 'split'], 'only optional/extra buttons are hidden by default');
         assert.equal(init.allSize, true, 'global size slider is present');
         assert.equal(init.actions.length, 2, 'reset + edit-on-bar actions');
@@ -785,7 +747,7 @@ async function main() {
         assert.deepEqual(r.sel, ['music']);
         assert.equal(r.musicW, 40, 'inspector size slider resizes the item');
         assert.equal(r.hiddenHasMusic, true);
-        assert.deepEqual(r.rightAfterAdd, ['sidebar', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf', 'music']);
+        assert.deepEqual(r.rightAfterAdd, ['sidebar', 'screenshot', 'downloads', 'extensions', 'menu', 'music']);
         assert.equal(r.leftAfterDrag[0], 'home');
         assert.equal(r.layout.toolbarSizes.music, 40);
         assert.ok(await cwait(`document.getElementById('toolbar').classList.contains('tb-editing')`), 'edit-on-bar button must enable chrome edit mode');
@@ -798,8 +760,8 @@ async function main() {
           return { left: [...document.querySelectorAll('.tbx [data-tbx-zone="left"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')), right: [...document.querySelectorAll('.tbx [data-tbx-zone="right"] .tbxi')].map((e) => e.getAttribute('data-tbx-id')) };
         })()`);
         assert.deepEqual(reset.left, ['back', 'forward', 'reload', 'home']);
-        assert.deepEqual(reset.right, ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf']);
-        assert.ok(await cwait(`(() => { const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); const rr = [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb')); return l.join() === 'back,forward,reload,home' && rr.length === 9 && rr[0] === 'sidebar' && rr[rr.length - 1] === 'perf'; })()`), 'chrome toolbar did not follow the settings reset');
+        assert.deepEqual(reset.right, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
+        assert.ok(await cwait(`(() => { const l = [...document.querySelectorAll('#tbLeft [data-tb]')].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb')); const rr = [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb')); return l.join() === 'back,forward,reload,home' && rr.length === 6 && rr[0] === 'sidebar' && rr[rr.length - 1] === 'menu'; })()`), 'chrome toolbar did not follow the settings reset');
         // Close edit mode from the on-bar edit bar and verify clean exit.
         await ceval(`document.querySelector('#tbEditBar [data-tbe="done"]').click()`);
         assert.ok(await cwait(`!document.getElementById('toolbar').classList.contains('tb-editing') && document.getElementById('tbEditBar').hidden`), 'Done must close edit mode');
@@ -808,7 +770,7 @@ async function main() {
 
       await check('settings: new tab sidebar card exposes size slider, hidden list, reset and edit action', async () => {
         logs = [];
-        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 13`, 10000);
+        await navigate('pelix://settings/#layout', `location.hash.includes('layout') && document.querySelectorAll('.tbx .tbxi').length >= 15`, 10000);
         const info = await evaluate(`(async () => {
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const findCard = () => [...document.querySelectorAll('.card')].find((c) => /Меню новой вкладки|New tab sidebar/.test((c.querySelector('h2') || {}).textContent || ''));

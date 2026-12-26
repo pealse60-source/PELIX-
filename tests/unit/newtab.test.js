@@ -37,7 +37,8 @@ test('new tab rail defaults exist in layout settings', () => {
   assert.equal(DEFAULT_SETTINGS.layout.newtabSize, 44);
   assert.deepEqual(DEFAULT_SETTINGS.layout.newtabSizes, {});
   assert.equal(DEFAULT_SETTINGS.layout.newtabLayoutVersion, NL.LAYOUT_VERSION);
-  assert.deepEqual(DEFAULT_NEWTAB_MAIN, ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords']);
+  assert.deepEqual(DEFAULT_NEWTAB_MAIN, ['newtab', 'history', 'bookmarks', 'downloads', 'passwords']);
+  assert.equal(DEFAULT_NEWTAB_MAIN.includes('monitor'), false, 'monitor rail item removed');
   assert.deepEqual(DEFAULT_NEWTAB_FOOT, ['settings', 'more']);
 });
 

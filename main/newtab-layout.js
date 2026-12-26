@@ -3,7 +3,7 @@
 // The same registry is mirrored in renderer/shared/newtab-model.js; this module is the main-process gatekeeper
 // for every persisted change (IPC payloads are sanitized and clamped here).
 
-const MAIN_IDS = ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords'];
+const MAIN_IDS = ['newtab', 'history', 'bookmarks', 'downloads', 'passwords'];
 const FOOT_IDS = ['settings', 'more'];
 const DEFAULT_MAIN = MAIN_IDS.slice();
 const DEFAULT_FOOT = FOOT_IDS.slice();

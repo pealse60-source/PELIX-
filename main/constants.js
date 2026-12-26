@@ -22,9 +22,9 @@ const DEFAULT_TILES = [
 
 const DEFAULT_TOOLBAR_LEFT = ['back', 'forward', 'reload', 'home'];
 const DEFAULT_TOOLBAR_ITEMS = [
-  'sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf'
+  'sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu'
 ];
-const DEFAULT_NEWTAB_MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords'];
+const DEFAULT_NEWTAB_MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'passwords'];
 const DEFAULT_NEWTAB_FOOT = ['settings', 'more'];
 
 const DEFAULT_SETTINGS = {
@@ -71,8 +71,6 @@ const DEFAULT_SETTINGS = {
     }
   },
   gameMode: {
-    autoDetect: true,
-    behavior: 'minimize',
     defaultProfile: 'max',
     useProfileFromBinding: true,
     pauseWallpaper: true,
@@ -143,7 +141,6 @@ const DEFAULT_SETTINGS = {
     animations: true,
     music: true,
     monitor: true,
-    gameMode: true,
     weather: true,
     effects: true,
     translator: true,

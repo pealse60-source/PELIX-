@@ -81,9 +81,6 @@ async function handleUi(appCtx, ctrl, role, method, payload) {
       if (!o) return { ok: true, overlay: null };
       return { ok: true, overlay: { type: 'overlay:show', id: o.id, kind: o.kind, modal: !!o.modal, rect: o.rect, size: o.size, anchor: o.anchor, data: ctrl._overlayData() } };
     }
-    // Used by the HUD overlay to poll fresh samples (starts the helper only while a consumer is active).
-    case 'monitor.sample': return { ok: true, sample: appCtx.monitor.getSample() };
-
     // ── Tabs ────────────────────────────────────────────────────
     case 'tabs.action': return await handleTabsAction(appCtx, ctrl, payload);
     case 'tabs.menu': {
@@ -234,28 +231,6 @@ async function handleUi(appCtx, ctrl, role, method, payload) {
       if (!res.ok && res.error) ctrl.setToast(res.error, 'error');
       return { ok: true, result: res };
     }
-    case 'game': {
-      if (payload.cmd === 'toggle') await ctrl.runAction('gameMode');
-      else if (payload.cmd === 'hud') await ctrl.runAction('gameHud');
-      else if (payload.cmd === 'setProfile') appCtx.game.setManualProfile(payload.profileId);
-      else if (payload.cmd === 'menu') {
-        const p = windowPoint(ctrl, role, payload.x, payload.y);
-        const gs = appCtx.game.state();
-        const items = [
-          { id: 'gm:toggle', label: gs.active ? t('game.turnOff') : t('game.turnOn'), icon: 'game' },
-          { id: 'gm:hud', label: t('game.hudToggle'), icon: 'activity' },
-          { separator: true },
-          { header: t('game.profileLabel') },
-          ...['max', 'balanced', 'normal'].map((id) => ({ id: `gm:p:${id}`, label: t(`perf.${id}`), checked: gs.manualProfile === id || (!gs.manualProfile && gs.defaultProfile === id) }))
-        ];
-        ctrl.openPointMenu({ items, x: p.x, y: p.y, width: 250, focusReturn: 'chrome', onSelect: async (id) => {
-          if (id === 'gm:toggle') await ctrl.runAction('gameMode');
-          else if (id === 'gm:hud') await ctrl.runAction('gameHud');
-          else if (id.startsWith('gm:p:')) appCtx.game.setManualProfile(id.slice(5));
-        } });
-      }
-      return { ok: true };
-    }
     case 'site.protection': {
       const host = getHostname(ctrl.tabs.active ? ctrl.tabs.active.url : '');
       if (!host) return { ok: false };
@@ -271,12 +246,10 @@ async function handleUi(appCtx, ctrl, role, method, payload) {
       const whitelisted = ctrl.network.isWhitelisted(host);
       const items = [
         { header: host },
-        { id: 'sp:toggle', label: whitelisted ? t('shield.enable') : t('shield.disable'), icon: whitelisted ? 'shield' : 'shieldOff' },
-        { id: 'sp:stats', label: t('shield.openMonitor'), icon: 'activity' }
+        { id: 'sp:toggle', label: whitelisted ? t('shield.enable') : t('shield.disable'), icon: whitelisted ? 'shield' : 'shieldOff' }
       ];
       ctrl.openPointMenu({ items, x: p.x, y: p.y, width: 260, focusReturn: 'chrome', onSelect: async (id) => {
         if (id === 'sp:toggle') await ctrl.network.setSiteProtection(host, whitelisted);
-        else if (id === 'sp:stats') ctrl.openInternal('monitor');
       } });
       return { ok: true };
     }

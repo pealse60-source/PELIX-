@@ -2,9 +2,9 @@
 (function () {
   'use strict';
   // Main zone holds the primary destination buttons; foot zone is pinned to the bottom of the rail.
-  const MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords'];
+  const MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'passwords'];
   const FOOT = ['settings', 'more'];
-  const DEFAULT_MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'monitor', 'passwords'];
+  const DEFAULT_MAIN = ['newtab', 'history', 'bookmarks', 'downloads', 'passwords'];
   const DEFAULT_FOOT = ['settings', 'more'];
   const LAYOUT_VERSION = 1;
   const MIN_SIZE = 32;
@@ -13,11 +13,11 @@
   const ALL = MAIN.concat(FOOT);
   const ICON = {
     newtab: 'home', history: 'history', bookmarks: 'bookmark', downloads: 'download',
-    monitor: 'activity', passwords: 'key', settings: 'settings', more: 'more'
+    passwords: 'key', settings: 'settings', more: 'more'
   };
   const LABEL = {
     newtab: 'nav.newtab', history: 'nav.history', bookmarks: 'nav.bookmarks', downloads: 'nav.downloads',
-    monitor: 'nav.monitor', passwords: 'nav.passwords', settings: 'nav.settings', more: 'newtab.more'
+    passwords: 'nav.passwords', settings: 'nav.settings', more: 'newtab.more'
   };
 
   function clampSize(value, fallback = DEFAULT_SIZE) {

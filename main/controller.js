@@ -389,13 +389,12 @@ class BrowserWindowController {
     if (this.panes.secondary === tab.id) { this.panes.secondary = null; this.activePane = 0; }
     this._visibleIds.delete(tab.id);
     this._paneRects.delete(tab.id);
-    try { this.app.monitor.setConsumer(`monitor-${tab.id}`, false); } catch (_) {}
     try { if (this.app.perf) this.app.perf.onTabWoken(tab); } catch (_) {}
   }
 
   onTabFocus(tab) {
     this.wm.touchController(this);
-    if (this.overlay && !this.overlay.modal && this.overlay.kind !== 'hud') this.closeOverlay();
+    if (this.overlay && !this.overlay.modal) this.closeOverlay();
   }
 
   setChromeHeight(height) {
@@ -478,7 +477,6 @@ class BrowserWindowController {
       filters: ctx.filters.stats(),
       blocklistCount: ctx.blocklist.domains.size,
       game: this.app.game ? this.app.game.state() : null,
-      perf: this.app.perf ? this.app.perf.state() : null,
       hotkeys: this.app.hotkeys ? this.app.hotkeys.list() : null,
       passwords: { ...mem },
       canRestoreClosed: this.tabs.closedStack.length > 0,
@@ -488,7 +486,6 @@ class BrowserWindowController {
         return { id: c.id, title: a ? (a.title || '') : '', url: a ? (a.url || '') : '', profileName: c.isPrivate ? c.ctx.t('window.privateProfile') : (c.ctx.meta ? c.ctx.meta.name : ''), isPrivate: !!c.isPrivate, isActive: c.id === this.id };
       }) : [],
       toast: this._toast ? { ...this._toast } : null,
-      hudMonitor: this.overlay && this.overlay.kind === 'hud' && this.app.monitor ? this.app.monitor.peek() : null,
       updates: this.app.updater ? this.app.updater.state() : null
     };
   }
@@ -563,12 +560,6 @@ class BrowserWindowController {
     if (a.mode === 'center') {
       x = Math.round((W - w) / 2);
       y = Math.round((H - h) / 2);
-    } else if (a.mode === 'hud') {
-      w = Math.min(o.size.width, Math.max(280, W - 24));
-      const top = Math.max(8, a.y || 8);
-      h = Math.max(120, Math.min(o.size.height, H - top - 10));
-      x = W - w - 12;
-      y = top;
     } else if (a.mode === 'rect') {
       const r = a.rect || { x: 0, y: 0, width: o.size.width, height: o.size.height };
       x = Math.max(0, Math.round(r.x - 4));
@@ -614,11 +605,10 @@ class BrowserWindowController {
 
   /**
    * setOverlay(kind, { anchor, size, data, modal, focus, focusReturn, onCommand, persistent })
-   * anchor: {mode:'center'} | {mode:'popover', x, y, align:'left'|'right'|'center', above?} | {mode:'hud', y}
+   * anchor: {mode:'center'} | {mode:'popover', x, y, align:'left'|'right'|'center', above?}
    */
   setOverlay(kind, opts = {}) {
     if (this.overlay) {
-      if (this.overlay.kind === 'hud' && kind !== 'hud') { try { this.app.monitor.setConsumer(`hud-${this.id}`, false); } catch (_) {} }
       this._resolveOverlay(false);
     }
     const overlay = {
@@ -659,7 +649,6 @@ class BrowserWindowController {
     const o = this.overlay;
     if (!o) return;
     this.overlay = null;
-    if (o.kind === 'hud') { try { this.app.monitor.setConsumer(`hud-${this.id}`, false); } catch (_) {} }
     this._resolveOverlay(o.kind === 'confirm' ? false : null);
     try { this.overlayView.setVisible(false); this.overlayView.setBounds({ x: 0, y: 0, width: 0, height: 0 }); } catch (_) {}
     if (!silent && !this._closed) {
@@ -674,7 +663,6 @@ class BrowserWindowController {
   _restoreFocus(closedOverlay) {
     try {
       if (this._closed || this.win.isDestroyed()) return;
-      if (closedOverlay && closedOverlay.kind === 'hud') return;
       if (closedOverlay && closedOverlay.focusReturn === 'chrome') { this.chromeView.webContents.focus(); return; }
       const ids = this.paneTabIds();
       const tab = this.tabs.get(ids[this.activePane] || ids[0]);
@@ -683,10 +671,10 @@ class BrowserWindowController {
     } catch (_) {}
   }
 
-  /** Close non-modal overlays (menus, popovers, suggestions) but keep dialogs and HUD. */
+  /** Close non-modal overlays (menus, popovers, suggestions) but keep dialogs. */
   closeTransientOverlay() {
     if (!this.overlay) return;
-    if (this.overlay.modal || this.overlay.kind === 'hud') return;
+    if (this.overlay.modal) return;
     this.closeOverlay(true);
     this.pushState(true);
   }
@@ -736,7 +724,6 @@ class BrowserWindowController {
     for (const p of this._pendingPermissions || []) { try { if (p && p.onDecide) p.onDecide(false, false); } catch (_) {} }
     for (const tab of this.tabs.all().slice()) {
       try { this.ctx.music.tabClosed(tab.id); } catch (_) {}
-      try { this.app.monitor.setConsumer(`monitor-${tab.id}`, false); } catch (_) {}
       try { tab.dispose(); } catch (_) {}
     }
     this.tabs.tabs = [];

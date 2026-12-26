@@ -1,5 +1,5 @@
 /* PELIX — overlay layer: suggestions, menus, dialogs, downloads/extensions panels, permissions,
-   password prompts, translation popups, HUD and the split-view drag handle. */
+   password prompts, translation popups and the split-view drag handle. */
 (function () {
   'use strict';
   const api = window.pelixChrome;
@@ -13,7 +13,7 @@
   const S = {
     ov: null, state: null, lang: '', langLoading: false,
     lastResize: '', raf: 0, menuOpenSub: '', menuActive: -1, rows: [],
-    sugIndex: 0, hudTimer: null, hudSample: null, splitDrag: false
+    sugIndex: 0, splitDrag: false
   };
 
   // ── Bridge ────────────────────────────────────────────────────
@@ -52,9 +52,7 @@
     const o = S.ov; if (!o || o.kind === 'splitter') return;
     const panel = $('.ov-panel'); if (!panel) return;
     const rectW = (o.rect && o.rect.width) || 0;
-    let w;
-    if (o.kind === 'hud') w = rectW || (o.size && o.size.width) || 400;
-    else w = Math.min((o.size && o.size.width) || 360, rectW || 640);
+    let w = Math.min((o.size && o.size.width) || 360, rectW || 640);
     w = Math.max(120, Math.min(640, Math.round(w)));
     panel.style.width = `${w}px`;
     const prevMax = panel.style.maxHeight;
@@ -74,7 +72,7 @@
     if (S.state) applyTheme(S.state.settings, S.state.media && S.state.media.cursors);
     const prevScroll = {};
     $$('[data-scroll]').forEach((el) => { prevScroll[el.getAttribute('data-scroll')] = el.scrollTop; });
-    root.className = 'ov-root' + (o.modal ? ' modal' : '') + (o.kind === 'hud' ? ' hud' : '') + (o.kind === 'splitter' ? ' splitter' : '');
+    root.className = 'ov-root' + (o.modal ? ' modal' : '') + (o.kind === 'splitter' ? ' splitter' : '');
     root.innerHTML = '';
     let node = null;
     switch (o.kind) {
@@ -87,7 +85,6 @@
       case 'permission': node = buildPermission(o); break;
       case 'password-save': node = buildPassword(o); break;
       case 'translate': node = buildTranslate(o); break;
-      case 'hud': node = buildHud(o); break;
       case 'splitter': node = buildSplitter(o); break;
       case 'setup': node = buildSetup(o); break;
       default: node = h('div', { class: 'ov-panel', style: { width: '320px', padding: '16px' }, text: String(o.kind || '') });
@@ -662,132 +659,6 @@
     return panel;
   }
 
-  // ── HUD ───────────────────────────────────────────────────────
-  function stopHud() {
-    if (S.hudTimer) { clearInterval(S.hudTimer); S.hudTimer = null; }
-    S.hudSample = null;
-  }
-  function pollHud() {
-    if (!S.ov || S.ov.kind !== 'hud') return;
-    call('monitor.sample', {}).then((res) => {
-      if (!S.ov || S.ov.kind !== 'hud') return;
-      if (res && res.sample) { S.hudSample = res.sample; render(); }
-    });
-  }
-  function startHud() {
-    if (S.hudTimer) return;
-    pollHud();
-    S.hudTimer = setInterval(pollHud, 1500);
-  }
-  function hudTile(label, value, sub, pct) {
-    return h('div', { class: 'hud-tile' },
-      h('div', { class: 'hud-tile-l', text: label }),
-      h('div', { class: 'hud-tile-v', text: value }),
-      (pct !== undefined && pct !== null) ? h('div', { class: 'hud-bar' }, h('i', { style: { width: `${Math.max(0, Math.min(100, Number(pct) || 0))}%` } })) : null,
-      sub ? h('div', { class: 'hud-tile-s', text: sub }) : null
-    );
-  }
-  function hudTabRow(tb) {
-    const fav = safeFavicon(tb.favicon);
-    let title = tb.title || '';
-    if (!title) title = /^pelix:\/\/newtab/i.test(tb.url || '') ? t('nav.newtab') : (displayUrl(tb.url) || t('tabs.untitled'));
-    const icHtml = fav ? `<img src="${esc(fav)}" alt="" draggable="false">` : icon(tb.asleep ? 'moon' : (tb.loading ? 'refresh' : 'globe'), 13);
-    let badge = null;
-    if (tb.muted) badge = h('span', { class: 'hud-tab-b', html: icon('volumeOff', 12) });
-    else if (tb.audible) badge = h('span', { class: 'hud-tab-b', html: icon('volume', 12) });
-    else if (tb.asleep) badge = h('span', { class: 'hud-tab-b', html: icon('moon', 12) });
-    return h('button', {
-      class: `hud-tab${tb.isActive ? ' active' : ''}${tb.asleep ? ' asleep' : ''}`, 'data-ov': 'hud', 'data-action': 'tab', 'data-id': tb.id, title
-    },
-      h('span', { class: `hud-tab-ic${fav ? ' fav' : ''}`, html: icHtml }),
-      h('span', { class: 'hud-tab-t', text: title }),
-      badge
-    );
-  }
-  function buildHud(o) {
-    const st = S.state || {};
-    const sample = S.hudSample || st.hudMonitor || null;
-    const sys = sample && sample.system;
-    const gpu = sample && sample.gpu;
-    const br = sample && sample.browser;
-    const perf = st.perf || {}, game = st.game || {};
-    const pid = perf.activeProfile || 'normal';
-    const w = (o.rect && o.rect.width) || (o.size && o.size.width) || 400;
-    const panel = h('div', { class: 'ov-panel ov-hud', style: { width: `${w}px` } });
-    panel.appendChild(h('div', { class: 'hud-head' },
-      h('span', { class: 'hud-brand', html: `${icon('game', 16)}<span>${esc(t('hud.title'))}</span>` }),
-      h('span', { class: `hud-chip${pid === 'max' ? ' max' : ''}`, text: t(`perf.${pid}`) }),
-      game.active ? h('span', { class: 'hud-chip game', text: t('hud.gameActive') }) : null,
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'ov-ibtn', title: t('hud.close'), 'data-ov': 'hud', 'data-action': 'close', html: icon('x', 15) })
-    ));
-    const body = h('div', { class: 'hud-body' });
-    if (!sample || sample.enabled === false) {
-      body.appendChild(h('div', { class: 'hud-note', text: t('hud.monitorOff') }));
-    } else {
-      if (sample.error) body.appendChild(h('div', { class: 'hud-note err', text: t('hud.helperError', { code: sample.error }) }));
-      if (!sys) {
-        if (!sample.error) body.appendChild(h('div', { class: 'hud-note', text: t('hud.waiting') }));
-      } else {
-        const tiles = h('div', { class: 'hud-tiles' });
-        tiles.appendChild(hudTile(t('hud.cpu'), `${Math.round(Number(sys.cpuPercent) || 0)}%`, '', sys.cpuPercent));
-        tiles.appendChild(hudTile(t('hud.ram'), `${Math.round(Number(sys.ramUsedMb) || 0)} / ${Math.round(Number(sys.ramTotalMb) || 0)} ${t('hud.mb')}`, `${Math.round(Number(sys.ramPercent) || 0)}%`, sys.ramPercent));
-        if (gpu) {
-          const gval = (gpu.utilPercent === null || gpu.utilPercent === undefined) ? '—' : `${Math.round(Number(gpu.utilPercent) || 0)}%`;
-          const gsub = [gpu.memTotalMb ? `${Math.round(Number(gpu.memUsedMb) || 0)}/${Math.round(Number(gpu.memTotalMb) || 0)} ${t('hud.mb')}` : '', (gpu.tempC !== null && gpu.tempC !== undefined) ? `${Math.round(Number(gpu.tempC))}°C` : ''].filter(Boolean).join(' · ');
-          tiles.appendChild(hudTile(t('hud.gpu'), gval, gsub || (gpu.name || ''), gpu.utilPercent));
-        } else {
-          tiles.appendChild(hudTile(t('hud.gpu'), '—', t('hud.gpuUnavailable')));
-        }
-        tiles.appendChild(h('div', { class: 'hud-tile hud-net' },
-          h('div', { class: 'hud-tile-l', text: t('hud.net') }),
-          h('div', { class: 'hud-net-row' },
-            h('span', { class: 'rx', text: `↓ ${PG.formatSpeed(sys.netRxBps || 0)}` }),
-            h('span', { class: 'tx', text: `↑ ${PG.formatSpeed(sys.netTxBps || 0)}` })
-          )
-        ));
-        body.appendChild(tiles);
-      }
-      if (br) {
-        const tabs = br.tabs || {};
-        body.appendChild(h('div', { class: 'hud-browser-row' },
-          h('span', { class: 'hud-sys', text: t('hud.browserMem', { value: Math.round(Number(br.memoryMb) || 0) }) }),
-          h('span', { class: 'hud-sys', text: t('hud.processes', { count: br.processes || 0 }) }),
-          h('span', { class: 'hud-sys', text: t('hud.tabsCount', { total: tabs.total || 0, sleeping: tabs.sleeping || 0 }) })
-        ));
-      }
-    }
-    const music = st.music || {}, cur = music.current;
-    if (cur && music.enabled !== false) {
-      const artHtml = (cur.artwork && /^data:image\//.test(cur.artwork)) ? `<img src="${esc(cur.artwork)}" alt="">` : icon('music', 15);
-      body.appendChild(h('div', { class: 'hud-music' },
-        h('div', { class: 'hud-music-art', html: artHtml }),
-        h('div', { class: 'hud-music-txt' },
-          h('div', { class: 't', text: cur.title || t('music.unknownTitle') }),
-          h('div', { class: 's', text: cur.artist || cur.album || '' })
-        ),
-        h('button', { class: 'ov-ibtn', title: t('music.prev'), 'data-ov': 'hud', 'data-action': 'music', 'data-music': 'prev', html: icon('prev', 14) }),
-        h('button', { class: 'ov-ibtn play', title: t(cur.playing ? 'music.pause' : 'music.play'), 'data-ov': 'hud', 'data-action': 'music', 'data-music': 'playpause', html: icon(cur.playing ? 'pause' : 'play', 14) }),
-        h('button', { class: 'ov-ibtn', title: t('music.next'), 'data-ov': 'hud', 'data-action': 'music', 'data-music': 'next', html: icon('next', 14) })
-      ));
-    }
-    const wsId = st.workspaces && st.workspaces.activeId;
-    const tabs = (st.tabs || []).filter((x) => !wsId || x.workspaceId === wsId);
-    if (tabs.length) {
-      body.appendChild(h('div', { class: 'hud-sec-t', text: t('hud.tabsSection') }));
-      body.appendChild(h('div', { class: 'hud-tabs', 'data-scroll': 'hudTabs' }, tabs.map(hudTabRow)));
-    }
-    panel.appendChild(body);
-    panel.appendChild(h('div', { class: 'hud-foot' },
-      h('button', { class: `ov-btn sm${game.active ? ' primary' : ''}`, 'data-ov': 'hud', 'data-action': 'game', title: t('hud.gameHint'), html: `${icon('game', 14)}<span>${esc(game.active ? t('hud.gameOff') : t('hud.gameOn'))}</span>` }),
-      h('button', { class: 'ov-btn sm', 'data-ov': 'hud', 'data-action': 'sleepBackground', title: t('hud.sleepHint'), html: `${icon('moon', 14)}<span>${esc(t('hud.sleep'))}</span>` }),
-      h('button', { class: 'ov-btn sm', 'data-ov': 'hud', 'data-action': 'capture', title: t('hud.captureHint'), html: `${icon('camera', 14)}<span>${esc(t('hud.capture'))}</span>` }),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'ov-btn sm', 'data-ov': 'hud', 'data-action': 'openSettings', title: t('hud.settingsHint'), html: icon('settings', 14) })
-    ));
-    return panel;
-  }
-
   // ── Splitter ──────────────────────────────────────────────────
   function buildSplitter() {
     const el = h('div', { class: 'ov-split', id: 'splitterArea' }, h('span', { class: 'ov-split-grip' }));
@@ -853,8 +724,6 @@
     S.ov = { id: msg.id, kind: msg.kind, modal: !!msg.modal, rect: msg.rect, size: msg.size, anchor: msg.anchor, data: msg.data || {} };
     S.lastResize = ''; S.menuOpenSub = ''; S.menuActive = -1; S.rows = []; S.splitDrag = false;
     S.sugIndex = Math.max(0, Number(S.ov.data && S.ov.data.activeIndex) || 0);
-    stopHud();
-    if (S.ov.kind === 'hud') startHud();
     render();
     focusPrimary();
   }
@@ -873,7 +742,7 @@
       const panel = $('.ov-panel');
       if (panel && S.ov.rect && S.ov.rect.width) {
         // Update width before measuring so text wraps to the real viewport width.
-        const w = S.ov.kind === 'hud' ? S.ov.rect.width : Math.min((S.ov.size && S.ov.size.width) || 360, S.ov.rect.width);
+        const w = Math.min((S.ov.size && S.ov.size.width) || 360, S.ov.rect.width);
         panel.style.width = `${Math.round(w)}px`;
       }
       scheduleFit();
@@ -893,15 +762,6 @@
     applyTheme(st.settings, st.media && st.media.cursors);
     const lang = st.settings && st.settings.language;
     if (lang && lang !== S.lang) loadDict(lang);
-    const open = st.overlayOpen;
-    if (S.ov && S.ov.kind === 'hud') {
-      if (!open || open.kind !== 'hud') { stopHud(); return; }
-      render();
-    } else if (S.ov && !open) {
-      stopHud();
-    } else if (S.ov && open && open.kind === S.ov.kind && S.ov.kind === 'password-save' && S.ov.data && S.ov.data.mode) {
-      // Keep the password dialog's live state fresh without resetting form fields.
-    }
   }
   function onEvent(msg) {
     if (!msg || typeof msg !== 'object') return;
@@ -953,12 +813,6 @@
       case 'dl': send({ cmd: 'download:cmd', action, id }); break;
       case 'ext': send({ cmd: 'ext:cmd', action, id }); break;
       case 'tr': send({ cmd: 'translate:cmd', action }); break;
-      case 'hud': {
-        if (action === 'music') send({ cmd: 'hud:cmd', action: 'music', music: el.getAttribute('data-music') });
-        else if (action === 'tab') send({ cmd: 'hud:cmd', action: 'tab', id });
-        else send({ cmd: 'hud:cmd', action });
-        break;
-      }
       default: break;
     }
   }
@@ -1051,10 +905,6 @@
         if (key === 'Escape') { e.preventDefault(); send({ cmd: 'close' }); }
         break;
       }
-      case 'hud': {
-        if (key === 'Escape') { e.preventDefault(); send({ cmd: 'hud:cmd', action: 'close' }); }
-        break;
-      }
       default: break;
     }
   }
@@ -1067,7 +917,6 @@
     root.addEventListener('change', onRootChange);
     root.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) stopHud(); });
     bindSplitter();
     if (!api) { root.textContent = 'Bridge unavailable'; return; }
     api.onEvent(onEvent);

@@ -158,15 +158,11 @@ async function handleInternal(appCtx, ctrl, tab, method, payload) {
     case 'passwords.remove': { const removed = ctx.passwords.remove(payload.id); return { ok: true, removed }; }
     case 'passwords.reset': ctx.passwords.reset(); return { ok: true, status: ctx.passwords.status() };
 
-    // ── Monitor / weather ───────────────────────────────────────
     // ── Music controls (used by the new tab player widget) ──────
     case 'music': {
       const res = await ctx.music.command(payload.action, { value: payload.value, service: payload.service, tabId: payload.tabId });
       return { ok: !!(res && res.ok), result: res || null, error: (res && res.error) || '' };
     }
-    case 'monitor.subscribe': appCtx.monitor.setConsumer(`monitor-${tab.id}`, true); return { ok: true };
-    case 'monitor.unsubscribe': appCtx.monitor.setConsumer(`monitor-${tab.id}`, false); return { ok: true };
-    case 'monitor.sample': return { ok: true, sample: appCtx.monitor.getSample() };
     case 'weather.get': return { ok: true, ...(await ctx.weather.get(!!payload.force)) };
     case 'weather.search': return { ok: true, ...(await ctx.weather.searchCity(payload.query)) };
 
@@ -361,21 +357,13 @@ async function handleInternal(appCtx, ctrl, tab, method, payload) {
     }
     case 'filters.stats': return { ok: true, stats: ctx.filters.stats(), blocklist: { domains: ctx.blocklist.domains.size, updatedAt: ctx.blocklist.updatedAt }, enabled: { adblock: s.get('privacy.adblockEnabled', true), blocklist: s.get('privacy.blocklistEnabled', true) } };
 
-    // ── Hotkeys / performance / game mode ───────────────────────
+    // ── Hotkeys / game mode ─────────────────────────────────────
     case 'hotkeys.set': return { ok: true, ...appCtx.hotkeys.setBinding(payload.id, payload.accelerator, { force: !!payload.force }) };
     case 'hotkeys.disable': return { ok: true, ...appCtx.hotkeys.disable(payload.id, !!payload.disabled) };
     case 'hotkeys.resetOne': return { ok: true, ...appCtx.hotkeys.resetOne(payload.id) };
     case 'hotkeys.resetAll': return { ok: true, ...appCtx.hotkeys.resetAll() };
     case 'hotkeys.capture': appCtx.hotkeys.setCapture(payload.active ? tab.wc.id : null); return { ok: true };
-    case 'perf.setProfile': return { ok: true, ...appCtx.perf.setProfile(payload.id) };
-    case 'perf.updateCustom': return { ok: true, ...appCtx.perf.updateCustom(payload.patch || {}) };
-    case 'perf.sleepTab': {
-      const c = appCtx.windows.getController(payload.windowId) || ctrl;
-      const ok = await c.tabs.sleep(payload.id, { reason: 'manual', force: true });
-      return { ok: true, slept: ok };
-    }
     case 'game.setManual': return { ok: true, ...appCtx.game.setManual(!!payload.active) };
-    case 'game.setManualProfile': return { ok: true, ...appCtx.game.setManualProfile(payload.profileId) };
     case 'game.state': return { ok: true, state: appCtx.game.state() };
 
     // ── Extensions ──────────────────────────────────────────────

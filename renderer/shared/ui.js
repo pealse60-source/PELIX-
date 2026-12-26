@@ -135,7 +135,6 @@
         ['history', 'pelix://history/', 'nav.history', 'history'],
         ['downloads', 'pelix://downloads/', 'nav.downloads', 'download'],
         ['bookmarks', 'pelix://bookmarks/', 'nav.bookmarks', 'bookmark'],
-        ['monitor', 'pelix://monitor/', 'nav.monitor', 'activity'],
         ['passwords', 'pelix://passwords/', 'nav.passwords', 'key']
       ];
       host.className = 'topbar';

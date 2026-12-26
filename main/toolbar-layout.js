@@ -5,12 +5,12 @@
 
 const LEFT_IDS = ['back', 'forward', 'reload', 'home'];
 const RIGHT_IDS = [
-  'sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions',
-  'monitor', 'history', 'bookmarks', 'passwords', 'translate', 'split', 'menu', 'perf'
+  'sidebar', 'music', 'screenshot', 'downloads', 'extensions',
+  'history', 'bookmarks', 'passwords', 'translate', 'split', 'menu'
 ];
 const DEFAULT_LEFT = LEFT_IDS.slice();
-const DEFAULT_RIGHT = ['sidebar', 'music', 'game', 'screenshot', 'downloads', 'extensions', 'monitor', 'menu', 'perf'];
-// Version 1 layouts stored before the performance chip was a regular toolbar item (it was always shown last).
+const DEFAULT_RIGHT = ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu'];
+// Layout versions before 2 could store removed buttons (perf/game/monitor); sanitize drops unknown ids.
 const LAYOUT_VERSION = 2;
 const MIN_SIZE = 24;
 const MAX_SIZE = 48;
@@ -50,15 +50,9 @@ function sanitizeSizes(raw) {
 
 function normalizeLayout(layout) {
   const l = layout && typeof layout === 'object' ? layout : {};
-  let rightRaw = l.toolbarItems;
-  if (!(Number(l.toolbarLayoutVersion) >= LAYOUT_VERSION)) {
-    const legacy = Array.isArray(rightRaw) ? rightRaw.slice() : DEFAULT_RIGHT.slice();
-    if (!legacy.includes('perf')) legacy.push('perf');
-    rightRaw = legacy;
-  }
   return {
     left: sanitizeList(l.toolbarLeft, LEFT_IDS, DEFAULT_LEFT),
-    right: sanitizeList(rightRaw, RIGHT_IDS, DEFAULT_RIGHT),
+    right: sanitizeList(l.toolbarItems, RIGHT_IDS, DEFAULT_RIGHT),
     sizes: sanitizeSizes(l.toolbarSizes),
     size: clampSize(l.toolbarSize, DEFAULT_SIZE),
     version: LAYOUT_VERSION

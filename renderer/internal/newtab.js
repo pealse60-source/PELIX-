@@ -1,6 +1,6 @@
 /* PELIX — new tab page: full-bleed crimson-eclipse art, icon-only left rail, clock + weather panel,
-   centered brand hero, search with engine picker, chamfered brand tiles and live widgets:
-   system monitor and game mode on the right, wide music player pinned to the bottom. */
+   centered brand hero, search with engine picker, chamfered brand tiles and a wide music player
+   pinned to the bottom. */
 (function () {
   'use strict';
   const { h, t, icon, clear, call, btn, promptForm, toast, fillIcons } = window.PU;
@@ -14,23 +14,18 @@
     ['history', 'history', 'nav.history'],
     ['bookmarks', 'bookmark', 'nav.bookmarks'],
     ['downloads', 'download', 'nav.downloads'],
-    ['monitor', 'activity', 'nav.monitor'],
     ['passwords', 'key', 'nav.passwords']
   ];
-  const PROFILES = ['max', 'balanced', 'normal', 'custom'];
-  const MON_MAX = 60;
   const BLOCKS = [
     ['showClock', 'settings.showClock'],
     ['showDate', 'settings.showDate'],
     ['showWeather', 'settings.showWeather'],
-    ['showWorkspaces', 'settings.showWorkspaces'],
-    ['showWidgets', 'settings.showWidgets']
+    ['showWorkspaces', 'settings.showWorkspaces']
   ];
   const S = {
     state: null, engine: '', engineTouched: false, engineMenuOpen: false, menuOpen: false,
     dragIdx: -1, weather: null, weatherLoading: false, clockTimer: null, particleKey: '',
-    game: null, sample: null, monSub: false, monTimer: null, monPolling: false,
-    hist: { cpu: [], ram: [] }, muSig: '', uiSig: '',
+    game: null, muSig: '', uiSig: '',
     ntEdit: false, ntSel: '', ntDragId: null, ntResizing: null
   };
 
@@ -75,7 +70,6 @@
   ];
 
   function settings() { return (S.state && S.state.settings) || {}; }
-  function modules() { return settings().modules || {}; }
   function clampPct(v) { return Math.max(0, Math.min(100, Number(v) || 0)); }
   function focusSearch() { const q = $('ntQuery'); if (q) { try { q.focus(); q.select(); } catch (_) {} } }
   function toastFail(r) { toast((r && r.error) || t('toast.actionFailed'), 'error'); }
@@ -389,14 +383,6 @@
     bar.appendChild(h('button', { class: 'nte-btn primary', type: 'button', 'data-nte': 'done' },
       icon('check', 12), h('span', { text: t('newtab.editDone') })));
   }
-  function applyBlockVisibility() {
-    const sp = settings().startPage || {};
-    const showW = sp.showWidgets !== false;
-    const widgets = $('ntWidgets'), music = $('ntWMusic'), root = $('nt');
-    if (widgets) widgets.hidden = !showW;
-    if (music) music.hidden = !showW;
-    if (root) root.classList.toggle('nt-no-widgets', !showW);
-  }
   async function toggleNtBlock(key) {
     const st = S.state; if (!st) return;
     const sp = st.settings.startPage || (st.settings.startPage = {});
@@ -405,14 +391,12 @@
     sp[key] = next;
     if (key === 'showWorkspaces') renderTop();
     else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') { renderHero(); if (key === 'showWeather' && next && !S.weather && weatherEnabled()) loadWeather(false); }
-    applyBlockVisibility();
     renderNtEditBar();
     const r = await call('settings.set', { path: `startPage.${key}`, value: next });
     if (!r || !r.ok) {
       sp[key] = prev;
       if (key === 'showWorkspaces') renderTop();
       else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') renderHero();
-      applyBlockVisibility();
       renderNtEditBar();
       toastFail(r);
     }
@@ -940,197 +924,6 @@
     await saveTiles(arr);
   }
 
-  // ── Monitor widget (live system metrics, helper runs only while subscribed) ──
-  function pushHist(key, v) {
-    const a = S.hist[key];
-    a.push(clampPct(v));
-    while (a.length > MON_MAX) a.shift();
-  }
-  async function startMonitor() {
-    if (S.monSub) return;
-    S.monSub = true;
-    try { await call('monitor.subscribe'); } catch (_) {}
-    if (S.monSub) pollMonitor();
-    if (!S.monTimer) S.monTimer = setInterval(pollMonitor, 1500);
-  }
-  function stopMonitor() {
-    if (S.monTimer) { clearInterval(S.monTimer); S.monTimer = null; }
-    if (S.monSub) { S.monSub = false; try { call('monitor.unsubscribe'); } catch (_) {} }
-  }
-  async function pollMonitor() {
-    if (!S.monSub || S.monPolling || document.hidden) return;
-    S.monPolling = true;
-    try {
-      const r = await call('monitor.sample');
-      if (r && r.ok && r.sample) {
-        S.sample = r.sample;
-        const sys = r.sample.system;
-        if (sys) { pushHist('cpu', sys.cpuPercent); pushHist('ram', sys.ramPercent); }
-        renderMonitor();
-      }
-    } finally { S.monPolling = false; }
-  }
-  function syncMonitor() {
-    if (modules().monitor) { startMonitor(); } else { stopMonitor(); S.sample = null; }
-    renderMonitor();
-  }
-  function drawMonChart(cv) {
-    if (!cv) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(80, cv.clientWidth || 200), hgt = Math.max(44, cv.clientHeight || 56);
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr); }
-    const ctx = cv.getContext('2d'); if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, hgt);
-    const css = (name, fb) => { try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fb; } catch (_) { return fb; } };
-    const c1 = css('--accent', '#ff2a3d'), c2 = css('--accent2', '#ff6372');
-    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1;
-    for (let i = 1; i <= 3; i++) { const y = Math.round((hgt * i) / 4) + 0.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
-    const pad = 5;
-    const px = (count, i) => pad + ((MON_MAX - count + i) / (MON_MAX - 1)) * (w - pad * 2);
-    const py = (v) => hgt - pad - clampPct(v) / 100 * (hgt - pad * 2);
-    const line = (arr, color, fill) => {
-      if (!arr.length) return;
-      ctx.beginPath();
-      arr.forEach((v, i) => { const x = arr.length === 1 ? w - pad : px(arr.length, i), y = py(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
-      if (fill) {
-        ctx.lineTo(arr.length === 1 ? w - pad : px(arr.length, arr.length - 1), hgt - pad);
-        ctx.lineTo(arr.length === 1 ? w - pad : px(arr.length, 0), hgt - pad);
-        ctx.closePath(); ctx.fillStyle = PG.hexToRgba(color, 0.16); ctx.fill();
-      }
-    };
-    line(S.hist.ram, c2, false);
-    line(S.hist.cpu, c1, true);
-  }
-  function ringEl(labelKey, value, pct, color, title) {
-    const dial = h('div', { class: 'nt-ring-dial' }, h('b', { class: 'nt-met-val', text: value }));
-    setVar(dial, '--p', clampPct(pct).toFixed(1));
-    setVar(dial, '--rc', color);
-    return h('div', { class: 'nt-ring', title: title || '' }, dial, h('span', { class: 'nt-ring-lbl', text: t(labelKey) }));
-  }
-  function renderMonitor() {
-    const host = $('ntWMon'); if (!host) return;
-    // Skip identical rebuilds (state broadcasts for unrelated widgets used to redraw rings/chart every time).
-    const monKey = JSON.stringify([PG.lang, !!modules().monitor, S.sample || null]);
-    if (monKey === S.monSig && host.firstChild) return;
-    S.monSig = monKey;
-    clear(host);
-    host.appendChild(h('div', { class: 'nt-w-head' },
-      h('span', { class: 'nt-w-title' }, icon('activity', 16), h('span', { text: t('monitor.title') })),
-      h('a', { class: 'nt-w-link', href: 'pelix://monitor/', title: t('monitor.title'), onClick: (e) => { e.preventDefault(); PG.go('pelix://monitor/'); } },
-        h('span', { text: t('newtab.details') }), icon('chevronRight', 12))
-    ));
-    if (!modules().monitor) {
-      host.appendChild(h('div', { class: 'nt-w-off' },
-        h('div', { class: 'nt-w-off-txt' }, h('b', { text: t('monitor.moduleOff') }), h('span', { text: t('monitor.moduleOffDesc') })),
-        btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
-      ));
-      return;
-    }
-    const smp = S.sample || {};
-    const sys = smp.system || null;
-    const body = h('div', { class: 'nt-mon' });
-    const chart = () => {
-      const cv = h('canvas', { class: 'nt-mon-chart', id: 'ntMonChart', 'aria-hidden': 'true' });
-      requestAnimationFrame(() => drawMonChart(cv));
-      return cv;
-    };
-    if (!sys) {
-      body.appendChild(h('div', { class: 'nt-rings' },
-        ringEl('newtab.ringCpu', '—', 0, '#ff3348', t('newtab.monCpu')),
-        ringEl('newtab.ringRam', '—', 0, '#ff3f68', t('newtab.monRam')),
-        ringEl('newtab.ringGpu', '—', 0, '#ff6a4d', t('newtab.monGpu'))
-      ));
-      const note = smp.error === 'helper_missing' ? t('monitor.helperMissing') : (smp.error ? t('monitor.helperError', { error: smp.error }) : t('hud.waiting'));
-      body.appendChild(h('div', { class: `nt-mon-note${smp.error ? ' err' : ''}`, text: note }));
-      host.appendChild(body);
-      return;
-    }
-    const br = smp.browser || {};
-    const brCpu = clampPct(br.cpuPercent);
-    const cpu = clampPct(sys.cpuPercent);
-    const ram = clampPct(sys.ramPercent);
-    const ramUsed = Number(sys.ramUsedMb) || 0, ramTotal = Number(sys.ramTotalMb) || 0;
-    const gpu = smp.gpu || sys.gpu || null;
-    let gpuTxt = '—', gpuP = 0, gpuTitle = t('newtab.monGpu');
-    if (gpu && gpu.name) {
-      const parts = [gpu.name];
-      if (gpu.tempC !== null && gpu.tempC !== undefined && Number(gpu.tempC) > 0) parts.push(`${Math.round(Number(gpu.tempC))}°C`);
-      if (gpu.memUsedMb !== null && gpu.memUsedMb !== undefined && gpu.memTotalMb) parts.push(`${Math.round(Number(gpu.memUsedMb))} / ${Math.round(Number(gpu.memTotalMb))} ${t('hud.mb')}`);
-      gpuTitle = parts.join(' · ');
-      if (gpu.utilPercent !== null && gpu.utilPercent !== undefined) { gpuP = clampPct(gpu.utilPercent); gpuTxt = `${Math.round(Number(gpu.utilPercent))}%`; }
-      else gpuTxt = t('monitor.na');
-    } else {
-      gpuTitle = t('hud.gpuUnavailable');
-    }
-    const ramTitle = ramTotal > 0 ? `${PG.formatBytes(ramUsed * 1048576)} / ${PG.formatBytes(ramTotal * 1048576)}` : t('newtab.monRam');
-    body.appendChild(h('div', { class: 'nt-rings' },
-      ringEl('newtab.ringCpu', `${Math.round(cpu)}%`, cpu, '#ff3348', `${t('newtab.monCpu')} · ${t('monitor.browserCpu')}: ${Math.round(brCpu)}%`),
-      ringEl('newtab.ringRam', `${Math.round(ram)}%`, ram, '#ff3f68', `${t('newtab.monRam')} · ${ramTitle}`),
-      ringEl('newtab.ringGpu', gpuTxt, gpuP, '#ff6a4d', gpuTitle)
-    ));
-    const rx = Number(sys.netRxBps) || 0, tx = Number(sys.netTxBps) || 0;
-    body.appendChild(h('div', { class: 'nt-net' },
-      h('div', { class: 'nt-net-col' },
-        h('span', { class: 'nt-net-it up', title: t('newtab.netUp') }, h('span', { class: 'ar', text: '↑' }), h('span', { text: PG.formatSpeed(tx) })),
-        h('span', { class: 'nt-net-it down', title: t('newtab.netDown') }, h('span', { class: 'ar', text: '↓' }), h('span', { text: PG.formatSpeed(rx) }))
-      ),
-      chart()
-    ));
-    host.appendChild(body);
-  }
-
-  // ── Game mode widget ──────────────────────────────────────────
-  async function gameCmd(method, payload) {
-    const r = await call(method, payload);
-    if (!r || !r.ok) toastFail(r);
-    const gs = await call('game.state');
-    if (gs && gs.ok && gs.state) { S.game = gs.state; if (S.state) S.state.game = gs.state; renderGame(); }
-  }
-  function renderGame() {
-    const host = $('ntWGame'); if (!host) return;
-    clear(host);
-    const g = S.game || (S.state && S.state.game) || null;
-    const on = !!(g && g.enabled);
-    const active = !!(on && g.active);
-    const head = h('div', { class: 'nt-w-head' },
-      h('span', { class: 'nt-w-title' }, icon('game', 16), h('span', { text: t('game.title') }))
-    );
-    if (on) {
-      head.appendChild(h('button', {
-        class: `nt-switch${g.manual ? ' on' : ''}`, id: 'ntGameSwitch', type: 'button', role: 'switch',
-        'aria-checked': g.manual ? 'true' : 'false', title: g.manual ? t('game.turnOff') : t('game.turnOn'),
-        'aria-label': t('game.title'), onClick: () => gameCmd('game.setManual', { active: !g.manual })
-      }, h('i')));
-    }
-    host.appendChild(head);
-    if (!on) {
-      host.appendChild(h('div', { class: 'nt-w-off' },
-        h('div', { class: 'nt-w-off-txt', text: t('game.disabled') }),
-        btn(t('newtab.openSettings'), 'sm', () => PG.go('pelix://settings/#modules'), 'settings')
-      ));
-      return;
-    }
-    let status = '';
-    if (g.detected && g.detected.name) status = t('monitor.gameDetected', { name: g.detected.name });
-    else if (g.manual) status = t('monitor.gameManualOn');
-    else if (!g.autoDetect) status = t('monitor.gameAutoOff');
-    else status = g.watcherRunning ? t('game.watcherRunning') : t('game.watcherIdle');
-    host.appendChild(h('div', { class: 'nt-game-top' },
-      h('span', { class: `nt-w-pill${active ? ' on' : ''}` }, h('i'), h('span', { text: active ? t('monitor.gameActive') : t('monitor.gameInactive') })),
-      h('div', { class: 'nt-game-status', text: status })
-    ));
-    if (g.watcherError) host.appendChild(h('div', { class: 'nt-game-err', text: t('monitor.gameWatcherError', { error: g.watcherError }) }));
-    const target = g.manualProfile || g.boundProfile || g.defaultProfile || 'max';
-    const sel = h('select', { class: 'nt-select', title: t('game.profileLabel'), 'aria-label': t('game.profileLabel') },
-      ...PROFILES.map((id) => h('option', { value: id, selected: id === target, text: t(`perf.${id}`) }))
-    );
-    sel.value = PROFILES.includes(target) ? target : 'max';
-    sel.addEventListener('change', () => gameCmd('game.setManualProfile', { profileId: sel.value }));
-    host.appendChild(h('div', { class: 'nt-game-row' }, h('span', { class: 'nt-game-lbl', text: t('newtab.gameProfile') }), sel));
-  }
-
   // ── Music widget (wide bottom player) ─────────────────────────
   function svcName(id) { const key = `music.service.${id}`; const name = t(key); return name === key ? id : name; }
   let volTimer = 0;
@@ -1383,7 +1176,7 @@
   // State broadcasts arrive for many reasons (music poller, tab changes, settings). Rebuilding the whole
   // page on each one restarted CSS animations, dropped hover state and closed nothing — so each section
   // is rebuilt only when its own inputs changed; the music widget updates its clock/extrapolated bar in place.
-  const SIGS = { nav: '', top: '', hero: '', banner: '', engines: '', tiles: '', game: '' };
+  const SIGS = { nav: '', top: '', hero: '', banner: '', engines: '', tiles: '' };
   function sectionSigs(st) {
     const sp = (st.settings && st.settings.startPage) || {};
     const mods = (st.settings && st.settings.modules) || {};
@@ -1394,8 +1187,7 @@
       hero: JSON.stringify([PG.lang, sp.showClock !== false, sp.showDate !== false, sp.showWeather !== false, !!mods.weather]),
       banner: JSON.stringify([PG.lang, (st.app && st.app.version) || '']),
       engines: JSON.stringify([PG.lang, st.engines || null]),
-      tiles: JSON.stringify([PG.lang, sp.tiles || null, sp.columns || null]),
-      game: JSON.stringify([PG.lang, S.game || null])
+      tiles: JSON.stringify([PG.lang, sp.tiles || null, sp.columns || null])
     };
   }
   function renderSection(key, st) {
@@ -1406,19 +1198,16 @@
       case 'banner': renderBanner(); break;
       case 'engines': renderEngines(); break;
       case 'tiles': if (S.dragIdx < 0) renderTiles(); break;
-      case 'game': renderGame(); break;
       default: break;
     }
   }
-  function resetSigs() { for (const k of Object.keys(SIGS)) SIGS[k] = ''; S.monSig = ''; }
+  function resetSigs() { for (const k of Object.keys(SIGS)) SIGS[k] = ''; }
   function renderAll() {
     if (!S.state) return;
     applyTexts();
     applyBg();
-    applyBlockVisibility();
     const sigs = sectionSigs(S.state);
     for (const k of Object.keys(sigs)) { SIGS[k] = sigs[k]; renderSection(k, S.state); }
-    syncMonitor();
     renderMusic(true);
   }
   function onState(st) {
@@ -1433,14 +1222,12 @@
     }
     applyTexts();
     applyBg();
-    applyBlockVisibility();
     const sigs = sectionSigs(st);
     for (const k of Object.keys(sigs)) {
       if (sigs[k] === SIGS[k]) continue;
       SIGS[k] = sigs[k];
       renderSection(k, st);
     }
-    syncMonitor();
     renderMusic(false);
     if (weatherEnabled()) { if (!S.weather) loadWeather(false); } else if (S.weather) { S.weather = null; renderWeather(); }
   }
@@ -1511,10 +1298,10 @@
         if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !(ae && ae.isContentEditable)) { e.preventDefault(); focusSearch(); }
       }
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollMonitor(); if (S.state) applyBg(); });
-    window.addEventListener('pagehide', () => { stopMonitor(); stopLive(); });
-    window.addEventListener('beforeunload', () => { stopMonitor(); stopLive(); });
-    window.addEventListener('resize', () => { const cv = $('ntMonChart'); if (cv) drawMonChart(cv); if (S.live && S.live.pl) S.live.pl.resize(); });
+    document.addEventListener('visibilitychange', () => { if (S.state) applyBg(); });
+    window.addEventListener('pagehide', () => { stopLive(); });
+    window.addEventListener('beforeunload', () => { stopLive(); });
+    window.addEventListener('resize', () => { if (S.live && S.live.pl) S.live.pl.resize(); });
     S.clockTimer = setInterval(() => { tickClock(); updateMusicProgress(); }, 1000);
     PG.onState = onState;
     PG.onLang = onLang;
@@ -1522,6 +1309,5 @@
     const q = PG.parseQuery ? PG.parseQuery() : {};
     if (q.edit === '1') setNtEdit(true);
     loadWeather(false);
-    if (modules().monitor) pollMonitor();
   })();
 })();

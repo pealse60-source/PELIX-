@@ -43,7 +43,6 @@ input { font: inherit; color: inherit; }
 .ws-add:hover { background: rgba(255, 42, 61, .18); color: #fff; border-color: rgba(255, 90, 106, .6); }
 .title-flag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; margin-right: 6px; -webkit-app-region: no-drag; }
 .title-flag.private { background: color-mix(in srgb, #8b5cf6 24%, transparent); color: #d7c9ff; border: 1px solid rgba(170, 130, 255, .4); }
-.title-flag.game { background: rgba(255, 42, 61, .2); color: var(--accent2); border: 1px solid rgba(255, 90, 106, .45); box-shadow: 0 0 12px rgba(255, 42, 61, .3); }
 .win-controls { display: flex; height: 100%; -webkit-app-region: no-drag; flex: 0 0 auto; align-items: center; padding-right: 2px; }
 .win-btn { width: 43px; height: calc(100% - 6px); margin: 0 0 0 1px; border-radius: 7px; display: grid; place-items: center; color: rgba(255, 228, 232, .62); cursor: pointer; position: relative; transition: background .12s, color .12s, box-shadow .12s, scale .12s; }
 .win-btn svg { stroke-width: 1.35; transition: filter .12s; }
@@ -159,15 +158,10 @@ input { font: inherit; color: inherit; }
 .tbtn:hover { background: rgba(255, 42, 61, .2); border-color: rgba(255, 90, 106, .42); color: #fff; box-shadow: 0 0 12px rgba(255, 42, 61, .28); }
 .tbtn.active { color: #fff; background: rgba(255, 42, 61, .26); border-color: rgba(255, 100, 116, .62); box-shadow: 0 0 14px rgba(255, 42, 61, .36); }
 .tbtn .bdg { position: absolute; top: 1px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; box-shadow: 0 0 8px rgba(255, 42, 61, .7); }
-.tbtn.game-on { color: #fff; background: rgba(255, 42, 61, .32); border-color: rgba(255, 100, 116, .65); box-shadow: 0 0 0 3px rgba(255, 42, 61, .24), 0 0 16px rgba(255, 42, 61, .5); }
-.perf-chip { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; margin-right: 4px; border-radius: 13px; font-size: 11.5px; color: rgba(255, 214, 220, .74); background: rgba(255, 42, 61, .08); border: 1px solid rgba(255, 70, 90, .24); cursor: pointer; white-space: nowrap; }
-.perf-chip:hover { color: #fff; background: rgba(255, 42, 61, .2); border-color: rgba(255, 90, 106, .5); }
-.perf-chip.max { color: #fff; background: linear-gradient(135deg, rgba(255, 58, 80, .88), rgba(194, 16, 39, .88)); border-color: rgba(255, 130, 142, .6); box-shadow: 0 0 14px rgba(255, 42, 61, .4); }
 
 /* ── Toolbar customization (direct edit mode on the bar) ── */
 .toolbar.tb-editing .omnibox { pointer-events: none; opacity: .5; }
 .toolbar.tb-editing .tb-left, .toolbar.tb-editing .tb-actions { gap: 7px; }
-.toolbar.tb-editing .perf-chip { margin-right: 2px; }
 .tbe-item { position: relative; cursor: grab; user-select: none; }
 .tbe-item:active { cursor: grabbing; }
 .tbe-item.sel { outline: 2px dashed rgba(255, 140, 152, .95); outline-offset: 2px; }

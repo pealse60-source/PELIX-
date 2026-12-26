@@ -28,7 +28,7 @@ const MIME = {
   '.ani': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8'
 };
 
-const INTERNAL_PAGES = new Set(['newtab', 'settings', 'downloads', 'history', 'bookmarks', 'monitor', 'blocked', 'error', 'passwords']);
+const INTERNAL_PAGES = new Set(['newtab', 'settings', 'downloads', 'history', 'bookmarks', 'blocked', 'error', 'passwords']);
 
 function mimeFor(file) { return MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'; }
 

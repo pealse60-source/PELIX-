@@ -14,8 +14,6 @@
     { id: 'privacy', icon: 'shield' },
     { id: 'downloads', icon: 'download' },
     { id: 'startup', icon: 'power' },
-    { id: 'performance', icon: 'activity' },
-    { id: 'game', icon: 'game' },
     { id: 'hotkeys', icon: 'keyboard' },
     { id: 'passwords', icon: 'key' },
     { id: 'backups', icon: 'database' },
@@ -51,12 +49,11 @@
     { id: 'tile-ozon', title: 'Ozon', url: 'https://www.ozon.ru/', icon: '', size: 'm' },
     { id: 'tile-pikabu', title: 'Pikabu', url: 'https://pikabu.ru/', icon: '', size: 'm' }
   ];
-  const MODULES = ['wallpaper', 'animations', 'music', 'monitor', 'gameMode', 'weather', 'effects', 'translator', 'sounds', 'notifications'];
+  const MODULES = ['wallpaper', 'animations', 'music', 'weather', 'effects', 'translator', 'sounds', 'notifications'];
   const LIVE_WALLS = ['eclipse', 'mist', 'grid', 'ash'];
   const VIDEO_RE = /\.(mp4|webm|m4v)$/i;
   const SOUND_GROUPS = ['interface', 'tabs', 'notifications', 'downloads', 'errors', 'game'];
   const SOUND_EVENTS = ['click', 'toggleOn', 'toggleOff', 'tab', 'notify', 'downloadDone', 'error', 'gameOn', 'gameOff'];
-  const PROFILES = ['max', 'balanced', 'normal', 'custom'];
   const HOTKEY_GROUPS = ['tabs', 'window', 'navigation', 'tools', 'layout'];
   const PROFILE_COLORS = ['#ff2a3d', '#ff7a1a', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6'];
 
@@ -590,19 +587,12 @@
     const name = tbName(id);
     const sel = S.tbSel === id;
     const props = {
-      class: `tbxi${sel ? ' sel' : ''}${id === 'perf' ? ' perf' : ''}`, 'data-tbx-id': id, draggable: 'true',
-      role: 'button', tabindex: '0', title: t('settings.tbxItemTitle', { name }), 'aria-label': name, 'aria-pressed': sel ? 'true' : 'false'
+      class: `tbxi${sel ? ' sel' : ''}`, 'data-tbx-id': id, draggable: 'true',
+      role: 'button', tabindex: '0', title: t('settings.tbxItemTitle', { name }), 'aria-label': name, 'aria-pressed': sel ? 'true' : 'false',
+      style: { width: `${size}px`, height: `${size}px`, borderRadius: `${Math.round(size * 0.31)}px` }
     };
     const kids = [];
-    if (id === 'perf') {
-      const f = size / 32;
-      const pid = ((S.state && S.state.perf) || {}).activeProfile || 'normal';
-      props.style = { height: `${Math.round(26 * f)}px`, fontSize: `${(11.5 * f).toFixed(1)}px`, padding: `0 ${Math.round(10 * f)}px`, borderRadius: `${Math.round(13 * f)}px` };
-      kids.push(h('span', { class: 'tbxi-ic', html: PG.icon('cpu', Math.round(14 * f)) }), h('span', { class: 'tbxi-txt', text: t(`perf.${pid}`) }));
-    } else {
-      props.style = { width: `${size}px`, height: `${size}px`, borderRadius: `${Math.round(size * 0.31)}px` };
-      kids.push(h('span', { class: 'tbxi-ic', html: PG.icon(TM.ICON[id] || 'circle', 16) }));
-    }
+    kids.push(h('span', { class: 'tbxi-ic', html: PG.icon(TM.ICON[id] || 'circle', 16) }));
     kids.push(h('span', { class: 'tbxi-x', 'data-tbx': 'hide', title: t('settings.tbxHide'), 'aria-hidden': 'true', html: PG.icon('x', 9) }));
     kids.push(h('span', { class: 'tbxi-grip', 'data-tbx': 'resize', title: t('settings.tbxResizeHint'), draggable: 'false' }));
     return h('div', props, ...kids);
@@ -732,16 +722,8 @@
       const startX = e.clientX, startY = e.clientY, startSize = TM.sizeOf(tbLayout(), id);
       let curSize = startSize, moved = false;
       const icEl = item.querySelector('.tbxi-ic');
-      const txtEl = item.querySelector('.tbxi-txt');
       const paint = () => {
-        if (id === 'perf') {
-          const f = curSize / 32;
-          item.style.height = `${Math.round(26 * f)}px`; item.style.fontSize = `${(11.5 * f).toFixed(1)}px`;
-          item.style.padding = `0 ${Math.round(10 * f)}px`; item.style.borderRadius = `${Math.round(13 * f)}px`;
-          if (txtEl) txtEl.style.fontSize = `${(11.5 * f).toFixed(1)}px`;
-        } else {
-          item.style.width = `${curSize}px`; item.style.height = `${curSize}px`; item.style.borderRadius = `${Math.round(curSize * 0.31)}px`;
-        }
+        item.style.width = `${curSize}px`; item.style.height = `${curSize}px`; item.style.borderRadius = `${Math.round(curSize * 0.31)}px`;
       };
       const move = (ev) => {
         const dx = ev.clientX - startX, dy = ev.clientY - startY;
@@ -883,7 +865,6 @@
     c2.appendChild(toggleRow(t('settings.showClock'), t('settings.showClockDesc'), sp.showClock !== false, (v) => sv('startPage.showClock', !!v)));
     c2.appendChild(toggleRow(t('settings.showDate'), t('settings.showDateDesc'), sp.showDate !== false, (v) => sv('startPage.showDate', !!v)));
     c2.appendChild(toggleRow(t('settings.showWorkspaces'), t('settings.showWorkspacesDesc'), sp.showWorkspaces !== false, (v) => sv('startPage.showWorkspaces', !!v)));
-    c2.appendChild(toggleRow(t('settings.showWidgets'), t('settings.showWidgetsDesc'), sp.showWidgets !== false, (v) => sv('startPage.showWidgets', !!v)));
     c2.appendChild(rangeRow(t('settings.columns'), t('settings.columnsDesc'), Number(sp.columns) || 6, 3, 8, 1, (v) => sv('startPage.columns', v), (v) => t('settings.columnsValue', { n: Math.round(v) })));
     c2.appendChild(h('div', { class: 'note', text: t('settings.tilesHint') }));
     if (sp.tiles && sp.tiles.length) c2.appendChild(h('div', { class: 'row mt8' }, btn(t('settings.resetTiles'), 'sm', async () => {
@@ -1129,131 +1110,6 @@
     c1.appendChild(toggleRow(t('settings.restoreOnCrash'), t('settings.restoreOnCrashDesc'), su.restoreOnCrash !== false, (v) => sv('startup.restoreOnCrash', !!v)));
     c1.appendChild(h('div', { class: 'note mt8', text: t('settings.noAutostart') }));
     out.push(c1);
-    return out;
-  }
-
-  // ── Performance ───────────────────────────────────────────────
-  async function setProfile(id) {
-    const r = await call('perf.setProfile', { id });
-    if (!r || !r.ok) { errToast(r); return; }
-    toast(t('monitor.profileSet', { name: t(`perf.${id}`) }), 'ok');
-    await refreshState();
-  }
-  async function updateCustom(patch) {
-    const r = await call('perf.updateCustom', patch);
-    if (!r || !r.ok) { errToast(r); return; }
-    await refreshState();
-  }
-  function profileSummary(p) {
-    const parts = [];
-    parts.push(p.sleepAfterMinutes > 0 ? t('monitor.profSleep', { n: p.sleepAfterMinutes }) : t('monitor.profNoSleep'));
-    parts.push(p.backgroundThrottling ? t('monitor.profThrottleOn') : t('monitor.profThrottleOff'));
-    if (p.sleepOnMemoryPercent > 0) parts.push(t('monitor.profMem', { n: p.sleepOnMemoryPercent }));
-    if (p.maxBackgroundTabs > 0) parts.push(t('monitor.profBgTabs', { n: p.maxBackgroundTabs }));
-    if (p.gameExtraSleep) parts.push(t('monitor.profGameSleep'));
-    return parts.join(' · ');
-  }
-  function bindingEditor(bindings) {
-    const list = h('div', { class: 'pill-list' });
-    if (!bindings.length) list.appendChild(h('div', { class: 'note', text: t('monitor.gameBindingsEmpty') }));
-    bindings.forEach((b, idx) => {
-      list.appendChild(h('div', { class: 'pill-row' }, icon('game', 14), h('span', { class: 'grow mono', text: b.process }), h('span', { class: 'badge accent', text: t(`perf.${b.profile}`) }),
-        ibtn('trash', t('monitor.gameBindingRemove'), 'danger', async () => { const arr = bindings.slice(); arr.splice(idx, 1); await sv('performance.gameBindings', arr); requestRender(false); })
-      ));
-    });
-    const proc = h('input', { class: 'input', type: 'text', placeholder: t('monitor.gameProcessPlaceholder'), spellcheck: 'false', style: { width: '180px' } });
-    const psel = h('select', { class: 'input' }, ...PROFILES.map((id) => h('option', { value: id, text: t(`perf.${id}`) })));
-    const add = btn(t('monitor.gameBindingAdd'), 'sm', async () => {
-      const name = String(proc.value || '').trim().replace(/\.exe$/i, '').toLowerCase();
-      if (!name || !/^[a-z0-9 _.-]{1,80}$/.test(name)) { proc.focus(); return; }
-      let arr = bindings.filter((b) => b.process !== name);
-      arr.push({ process: name, profile: psel.value });
-      if (arr.length > 60) arr = arr.slice(-60);
-      await sv('performance.gameBindings', arr);
-      proc.value = '';
-      requestRender(false);
-    }, 'plus');
-    return h('div', null, list, h('div', { class: 'row mt8' }, proc, psel, add), h('div', { class: 'note mt8', text: t('monitor.gameBindingsHint') }));
-  }
-  function secPerformance() {
-    const st = S.state; const s = cur(); const perf = st.perf || {}; const profiles = perf.profiles || {}; const c = profiles.custom || {};
-    const out = [];
-    const c1 = PU.card({ title: t('monitor.profilesTitle'), icon: 'activity', desc: t('monitor.profilesDesc') });
-    const grid = h('div', { class: 'prof-cards' });
-    for (const id of PROFILES) {
-      const p = profiles[id] || {}; const active = perf.activeProfile === id;
-      grid.appendChild(h('div', { class: `prof-card${active ? ' active' : ''}` },
-        h('div', { class: 'prof-title' }, icon(id === 'max' ? 'activity' : id === 'balanced' ? 'sparkles' : id === 'custom' ? 'settings' : 'shield', 15), h('span', { text: t(`perf.${id}`) })),
-        h('div', { class: 'prof-alt', text: t(`perf.${id}.desc`) }),
-        h('div', { class: 'note', text: profileSummary(p) }),
-        active ? h('span', { class: 'badge accent', text: t('monitor.profileActive') }) : btn(t('monitor.profileUse'), 'sm', () => setProfile(id), 'check')
-      ));
-    }
-    c1.appendChild(grid);
-    c1.appendChild(toggleRow(t('monitor.memoryGuard'), t('monitor.memoryGuardDesc'), perf.memoryGuard !== false, (v) => sv('performance.memoryGuard', !!v)));
-    out.push(c1);
-
-    const c2 = PU.card({ title: t('monitor.customTitle'), icon: 'settings', desc: t('monitor.customDesc') });
-    const num = (nameKey, descKey, value, min, max, key) => {
-      const input = h('input', { class: 'input', type: 'number', min: String(min), max: String(max), step: '1', value: String(Number(value) || 0), style: { width: '110px' } });
-      input.addEventListener('change', () => { const n = Math.max(min, Math.min(max, Math.round(Number(input.value) || 0))); input.value = String(n); updateCustom({ [key]: n }); });
-      return setting(t(nameKey), t(descKey), input);
-    };
-    c2.appendChild(num('monitor.customSleepAfter', 'monitor.customSleepAfterDesc', c.sleepAfterMinutes || 0, 0, 1440, 'sleepAfterMinutes'));
-    c2.appendChild(num('monitor.customSleepMem', 'monitor.customSleepMemDesc', c.sleepOnMemoryPercent || 0, 0, 99, 'sleepOnMemoryPercent'));
-    c2.appendChild(num('monitor.customMaxBgTabs', 'monitor.customMaxBgTabsDesc', c.maxBackgroundTabs || 0, 0, 100, 'maxBackgroundTabs'));
-    c2.appendChild(toggleRow(t('monitor.customThrottle'), t('monitor.customThrottleDesc'), c.backgroundThrottling !== false, (v) => updateCustom({ backgroundThrottling: !!v })));
-    c2.appendChild(toggleRow(t('monitor.customGameSleep'), t('monitor.customGameSleepDesc'), !!c.gameExtraSleep, (v) => updateCustom({ gameExtraSleep: !!v })));
-    c2.appendChild(h('div', { class: 'note mt8', text: t('monitor.customNote') }));
-    out.push(c2);
-    return out;
-  }
-
-  // ── Game mode ─────────────────────────────────────────────────
-  async function gameCmd(method, payload, okKey) {
-    const r = await call(method, payload);
-    if (!r || !r.ok) { errToast(r); return; }
-    if (okKey) toast(t(okKey), 'ok');
-    await refreshState();
-  }
-  function secGame() {
-    const st = S.state; const s = cur(); const g = st.game || {}; const gm = s.gameMode || {};
-    const out = [];
-    const c1 = PU.card({ title: t('game.title'), icon: 'game', desc: t('game.desc') });
-    if (!(s.modules && s.modules.gameMode !== false)) {
-      c1.appendChild(h('div', { class: 'banner warn', html: `${PG.icon('info', 16)}<span class="grow">${esc(t('game.disabled'))}</span>` }));
-      out.push(c1);
-      return out;
-    }
-    const bits = [];
-    bits.push(g.active ? t('monitor.gameActive') : t('monitor.gameInactive'));
-    if (g.manual) bits.push(t('monitor.gameManualOn'));
-    if (g.detected) bits.push(t('monitor.gameDetected', { name: g.detected.name || t('monitor.gameUnknown') }));
-    c1.appendChild(h('div', { class: 'kv-inline' }, ...bits.map((b) => h('span', { class: 'badge accent', text: b }))));
-    c1.appendChild(h('div', { class: 'setting-actions mt8' },
-      btn(g.manual ? t('game.turnOff') : t('game.turnOn'), g.manual ? 'danger' : 'primary', () => gameCmd('game.setManual', { active: !g.manual }), 'game'),
-      btn(t('monitor.gameHud'), '', async () => { await PG.action('gameHud'); }, 'activity')
-    ));
-    const target = g.manualProfile || g.defaultProfile || 'max';
-    const sel = h('select', { class: 'input' }, ...PROFILES.map((id) => h('option', { value: id, selected: id === target, text: t(`perf.${id}`) })));
-    sel.addEventListener('change', () => gameCmd('game.setManualProfile', { profileId: sel.value }));
-    c1.appendChild(setting(t('game.profileLabel'), t('monitor.gameProfileDesc'), sel));
-    c1.appendChild(selectRow(t('game.defaultProfile'), t('game.defaultProfileDesc'), gm.defaultProfile || 'max', PROFILES.map((id) => ({ value: id, label: t(`perf.${id}`) })), (v) => sv('gameMode.defaultProfile', v)));
-    c1.appendChild(toggleRow(t('monitor.gameAutoDetect'), t('monitor.gameAutoDetectDesc'), gm.autoDetect !== false, (v) => sv('gameMode.autoDetect', !!v)));
-    c1.appendChild(toggleRow(t('game.useBinding'), t('game.useBindingDesc'), gm.useProfileFromBinding !== false, (v) => sv('gameMode.useProfileFromBinding', !!v)));
-    c1.appendChild(toggleRow(t('monitor.gameExtraSleep'), t('monitor.gameExtraSleepDesc'), gm.extraSleep !== false, (v) => sv('gameMode.extraSleep', !!v)));
-    c1.appendChild(toggleRow(t('monitor.gamePauseWallpaper'), t('monitor.gamePauseWallpaperDesc'), gm.pauseWallpaper !== false, (v) => sv('gameMode.pauseWallpaper', !!v)));
-    c1.appendChild(toggleRow(t('monitor.gameSuspendNotif'), t('monitor.gameSuspendNotifDesc'), gm.suspendNotifications !== false, (v) => sv('gameMode.suspendNotifications', !!v)));
-    c1.appendChild(selectRow(t('monitor.gameBehavior'), t('monitor.gameBehaviorDesc'), gm.behavior || 'minimize', [
-      { value: 'minimize', label: t('monitor.gameBehaviorMinimize') }, { value: 'background', label: t('monitor.gameBehaviorBackground') }, { value: 'none', label: t('monitor.gameBehaviorNone') }
-    ], (v) => sv('gameMode.behavior', v)));
-    if (g.watcherError) c1.appendChild(h('div', { class: 'banner warn mt8', html: `${PG.icon('alert', 16)}<span class="grow">${esc(t('monitor.gameWatcherError', { error: g.watcherError }))}</span>` }));
-    else c1.appendChild(h('div', { class: 'note mt8', text: g.watcherRunning ? t('game.watcherRunning') : t('game.watcherIdle') }));
-    out.push(c1);
-
-    const c2 = PU.card({ title: t('monitor.gameBindings'), icon: 'layers', desc: t('monitor.gameBindingsHint') });
-    c2.appendChild(bindingEditor(Array.isArray(g.bindings) ? g.bindings : []));
-    out.push(c2);
     return out;
   }
 
@@ -1708,7 +1564,7 @@
   // ── Build & render ────────────────────────────────────────────
   const BUILDERS = {
     appearance: secAppearance, layout: secLayout, start: secStart, modules: secModules, privacy: secPrivacy, downloads: secDownloads,
-    startup: secStartup, performance: secPerformance, game: secGame, hotkeys: secHotkeys, passwords: secPasswords, backups: secBackups,
+    startup: secStartup, hotkeys: secHotkeys, passwords: secPasswords, backups: secBackups,
     profiles: secProfiles, extensions: secExtensions, updates: secUpdates, language: secLanguage, about: secAbout
   };
   function renderNav() {

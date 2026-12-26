@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 - `preload/chrome-preload.js` — API для chrome UI и overlay (`window.pelixChrome`).
 - `preload/internal-preload.js` — API внутренних страниц `pelix://` (`window.pelix`).
 - `preload/page-preload.js` — минимальный мост для веб-страниц: Media Session, формы/автозаполнение, уведомления, перевод.
-- `renderer/chrome` — панель браузера; `renderer/overlay` — поповеры; `renderer/internal` — стартовая, настройки, загрузки, история, закладки, монитор, пароли.
+- `renderer/chrome` — панель браузера; `renderer/overlay` — поповеры; `renderer/internal` — стартовая, настройки, загрузки, история, закладки, пароли.
 - `locales/ru.json`, `locales/en.json` — словари.
 
 ## Сохранение прогресса

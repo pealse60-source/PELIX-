@@ -38,16 +38,13 @@ const HOTKEY_ACTIONS = [
   { id: 'settings', default: 'Ctrl+,', group: 'tools' },
   { id: 'hotkeys', default: '', group: 'tools' },
   { id: 'musicBar', default: 'Ctrl+Shift+M', group: 'tools' },
-  { id: 'gameMode', default: 'Ctrl+Shift+G', group: 'tools' },
-  { id: 'gameHud', default: 'Ctrl+Shift+H', group: 'tools' },
   { id: 'screenshot', default: 'Ctrl+Shift+S', group: 'tools' },
   { id: 'pip', default: 'F9', group: 'tools' },
   { id: 'toggleSidebar', default: 'Ctrl+B', group: 'layout' },
   { id: 'bookmarksBar', default: 'Ctrl+Shift+B', group: 'layout' },
   { id: 'splitView', default: '', group: 'layout' },
   { id: 'fullscreen', default: 'F11', group: 'window' },
-  { id: 'extensions', default: '', group: 'tools' },
-  { id: 'monitor', default: '', group: 'tools' }
+  { id: 'extensions', default: '', group: 'tools' }
 ];
 
 const MOD_ORDER = ['Ctrl', 'Alt', 'Shift', 'Super'];
