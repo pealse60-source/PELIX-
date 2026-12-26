@@ -127,6 +127,7 @@ proto.captureScreenshot = async function () {
 
 proto.runAction = async function (action, opts = {}) {
   if (!action) return;
+  if (this._extPopup) this.closeExtensionPopup();
   const tab = opts.tab || this.tabs.active;
   const settings = this.ctx.settings;
   const t = (k, v) => this.ctx.t(k, v);

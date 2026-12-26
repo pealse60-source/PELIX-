@@ -248,10 +248,29 @@
       if (S.tbEdit) { el.classList.remove('disabled'); el.removeAttribute('disabled'); }
     }
 
+    // Extension action buttons: sit right before the Extensions button (or at the end when it is hidden).
+    // They are not customizable layout items (no data-tb), are hidden in edit mode and on narrow widths.
+    let extHtml = '';
+    const extActions = Array.isArray(st.extensionActions) ? st.extensionActions : [];
+    const openExtId = st.extensionPopup ? st.extensionPopup.id : '';
+    for (const a of extActions) {
+      if (!a || !a.id) continue;
+      const open = a.id === openExtId;
+      let cls = 'tbtn ext-btn';
+      if (open) cls += ' open';
+      if (!a.hasPopup) cls += ' no-popup';
+      if (S.compact >= 2) cls += ' hide-l2';
+      const title = a.title || '';
+      const inner = a.icon ? `<img class="ext-ic" src="${esc(a.icon)}" alt="" draggable="false">` : icon('puzzle', 17);
+      extHtml += `<button class="${cls}" type="button" data-act="ext-action" data-id="${esc(a.id)}" data-fb="puzzle" title="${esc(title)}" aria-label="${esc(title)}"${a.hasPopup ? ' aria-haspopup="dialog"' : ''}${open ? ' aria-expanded="true"' : ''}>${inner}</button>`;
+    }
+
     // Right zone: rendered in the configured order.
     let html = '';
+    let extInserted = false;
     for (const id of lay.right) {
       const def = TB[id]; if (!def) continue;
+      if (id === 'extensions' && !extInserted && extHtml) { html += extHtml; extInserted = true; }
       const size = TM.sizeOf(lay, id);
       if (size > maxSize) maxSize = size;
       let cls = 'tbtn';
@@ -274,6 +293,7 @@
       if (S.tbEdit && S.tbSel === id) cls += ' sel';
       html += `<button class="${cls}" data-act="tb" data-id="${esc(id)}" data-tb="${esc(id)}" draggable="${S.tbEdit ? 'true' : 'false'}" title="${esc(title)}" style="${style}">${inner}${tbEditBits(id)}</button>`;
     }
+    if (!extInserted && extHtml) html += extHtml;
     els.tbActions.innerHTML = html;
 
     // Adaptive toolbar height: tall enough for the largest visible button.
@@ -739,6 +759,7 @@
           else if (def.action) runAction(def.action);
           break;
         }
+        case 'ext-action': call('extension.action', { id, rect: rectOf(el) }); break;
         case 'bm': call('bookmarks.open', { id }); break;
         case 'music': call('music', { action: el.getAttribute('data-cmd') }); break;
         case 'music-meta': { const cur = S.state && S.state.music && S.state.music.current; if (cur && cur.tabId) call('tabs.action', { cmd: 'activate', id: cur.tabId }); break; }
@@ -769,6 +790,7 @@
       else if (act === 'group') call('tabs.groupMenu', { id, x: e.clientX, y: e.clientY });
       else if (act === 'ws') call('tabs.workspaceMenu', { id, x: e.clientX, y: e.clientY });
       else if (act === 'win-new' || act === 'win-menu') call('panel', { kind: 'windows', rect: rectOf(el) });
+      else if (act === 'ext-action') call('extension.menu', { id, x: e.clientX, y: e.clientY });
       else if (act === 'bm') call('bookmarks.menu', { id, x: e.clientX, y: e.clientY });
       else if (act === 'shield') { if (el.dataset.host) call('site.menu', { x: e.clientX, y: e.clientY }); else handled = false; }
       else handled = false;
@@ -776,6 +798,14 @@
       if (!handled && e.target.closest && e.target.closest('#toolbar')) { call('toolbar.menu', { x: e.clientX, y: e.clientY }); handled = true; }
       if (handled) e.preventDefault();
     });
+    // An open extension popup is an OS-level view above the tabs: a press anywhere in the chrome bar
+    // outside extension buttons must dismiss it explicitly (extension buttons toggle themselves on click).
+    document.addEventListener('mousedown', (e) => {
+      if (!S.state || !S.state.extensionPopup) return;
+      const el = e.target && e.target.closest ? e.target.closest('[data-act="ext-action"]') : null;
+      if (el) return;
+      call('extension.popup', { cmd: 'close' });
+    }, true);
     // Middle click: close tab / open bookmark in a new background tab.
     els.app.addEventListener('auxclick', (e) => {
       if (e.button !== 1) return;

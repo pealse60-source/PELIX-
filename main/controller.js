@@ -49,6 +49,12 @@ class BrowserWindowController {
     this._pendingPermissions = [];
     this._observedSeen = new Set();
 
+    // Extension action popups: a lazily created WebContentsView (extension session) above the tabs, below overlays.
+    this._extPopup = null;
+    this._privateExtRuntime = new Map(); // record id → Electron.Extension loaded in the private session
+    this._onExtensionsChanged = () => this._syncExtensionPopup();
+    try { this.ctx.extensions.on('changed', this._onExtensionsChanged); } catch (_) {}
+
     this.tabs = new TabManager(this);
 
     const saved = this.ctx.settings.get('window', { width: 1440, height: 900 });
@@ -134,8 +140,11 @@ class BrowserWindowController {
     const env = this.privateEnv;
     if (!env || !env.allowedExtensions || env.allowedExtensions.length === 0) return;
     for (const rec of env.allowedExtensions) {
-      try { await env.ses.extensions.loadExtension(rec.path, { allowFileAccess: false }); log().info('Private extension loaded', rec.name); }
-      catch (err) { log().warn('Private extension failed', rec.name, err.message); }
+      try {
+        const ext = await env.ses.extensions.loadExtension(rec.path, { allowFileAccess: false });
+        this._privateExtRuntime.set(rec.id, ext);
+        log().info('Private extension loaded', rec.name);
+      } catch (err) { log().warn('Private extension failed', rec.name, err.message); }
     }
   }
 
@@ -257,6 +266,7 @@ class BrowserWindowController {
       }
     }
     if (this.overlay) this._applyOverlayBounds();
+    if (this._extPopup) this._applyExtensionPopupBounds();
   }
 
   _placeTab(tab, rect) {
@@ -273,6 +283,8 @@ class BrowserWindowController {
   }
 
   attachTabView(tab, view) {
+    // A new tab view would be stacked above the popup view, so close the popup first.
+    if (this._extPopup) this.closeExtensionPopup();
     try {
       const children = this.win.contentView.children;
       const idx = children.indexOf(this.overlayView);
@@ -289,6 +301,7 @@ class BrowserWindowController {
 
   // ── Tab / pane helpers ────────────────────────────────────────
   tabsChanged() {
+    if (this._extPopup) this.closeExtensionPopup();
     this.layout();
     this.pushState();
     this.scheduleSessionSave();
@@ -382,6 +395,7 @@ class BrowserWindowController {
     this.panes.secondary = null;
     this.activePane = 0;
     this.closeOverlay(true);
+    if (this._extPopup) this.closeExtensionPopup();
     this.tabs.applyAutoGroupAll();
   }
 
@@ -395,6 +409,7 @@ class BrowserWindowController {
   onTabFocus(tab) {
     this.wm.touchController(this);
     if (this.overlay && !this.overlay.modal) this.closeOverlay();
+    if (this._extPopup) this.closeExtensionPopup();
   }
 
   setChromeHeight(height) {
@@ -468,6 +483,8 @@ class BrowserWindowController {
       downloadsSummary: (() => { const snap = ctx.downloads.getSnapshot(); return { active: snap.activeCount, downloading: snap.downloadingCount, paused: snap.pausedCount, queued: snap.queuedCount }; })(),
       music: ctx.music.state(),
       extensionsCount: ctx.extensions.installed.filter((e) => e.enabled).length,
+      extensionActions: this.extensionActions(),
+      extensionPopup: this._extPopup ? { id: this._extPopup.recordId, title: this._extPopup.title || '' } : null,
       stats: {
         blockedTotal: ab.blockedTotal || 0, today: ab.today || 0, cosmeticTotal: ab.cosmeticTotal || 0,
         siteBlocked: (ab.blockedBySite || {})[host] || 0, siteHost: host,
@@ -608,6 +625,7 @@ class BrowserWindowController {
    * anchor: {mode:'center'} | {mode:'popover', x, y, align:'left'|'right'|'center', above?}
    */
   setOverlay(kind, opts = {}) {
+    if (this._extPopup) this.closeExtensionPopup();
     if (this.overlay) {
       this._resolveOverlay(false);
     }
@@ -673,6 +691,7 @@ class BrowserWindowController {
 
   /** Close non-modal overlays (menus, popovers, suggestions) but keep dialogs. */
   closeTransientOverlay() {
+    if (this._extPopup) this.closeExtensionPopup();
     if (!this.overlay) return;
     if (this.overlay.modal) return;
     this.closeOverlay(true);
@@ -699,6 +718,229 @@ class BrowserWindowController {
     });
   }
 
+  // ── Extension action buttons & popups ─────────────────────────
+  _extensionRuntime(recordId) {
+    if (this.isPrivate) return this._privateExtRuntime.get(recordId) || null;
+    return this.ctx.extensions.runtime.get(recordId) || null;
+  }
+
+  _extensionActionInfo(recordId) {
+    const ext = this.ctx.extensions;
+    const rec = ext.installed.find((r) => r.id === recordId && r.enabled);
+    if (!rec) return null;
+    const rt = this._extensionRuntime(recordId);
+    if (!rt) return null;
+    const action = ext.actionFor(rec, rt);
+    if (!action) return null;
+    return { rec, rt, action };
+  }
+
+  /** Toolbar actions visible in this window (only enabled, loaded extensions; private windows use their own runtimes). */
+  extensionActions() {
+    const ext = this.ctx.extensions;
+    const out = [];
+    for (const rec of ext.installed) {
+      if (!rec.enabled) continue;
+      const rt = this._extensionRuntime(rec.id);
+      if (!rt) continue;
+      const a = ext.actionFor(rec, rt);
+      if (!a) continue;
+      out.push({ id: rec.id, type: a.type, title: a.title, icon: a.icon, hasPopup: !!a.popupUrl });
+    }
+    return out;
+  }
+
+  _extPopupSig(info) {
+    return `${info.rt.id}|${info.rt.version || ''}|${info.rec.updatedAt || 0}|${info.action.popupUrl}`;
+  }
+
+  /** Close the popup when its extension was disabled, removed, updated or lost its action popup. */
+  _syncExtensionPopup() {
+    const p = this._extPopup;
+    if (!p) return;
+    const info = this._extensionActionInfo(p.recordId);
+    if (!info || !info.action.popupUrl || this._extPopupSig(info) !== p.sig) this.closeExtensionPopup();
+  }
+
+  toggleExtensionAction(recordId, anchorRect) {
+    if (this._extPopup && this._extPopup.recordId === recordId) { this.closeExtensionPopup(true); return { ok: true, closed: true }; }
+    return this._openExtensionPopup(recordId, anchorRect);
+  }
+
+  _openExtensionPopup(recordId, anchorRect) {
+    const t = (k, v) => this.ctx.t(k, v);
+    const info = this._extensionActionInfo(recordId);
+    if (!info) return { ok: false };
+    if (!info.action.popupUrl) {
+      // Electron has no chrome.action.onClicked: never fake a click handler, explain the limitation instead.
+      this.closeExtensionPopup(true);
+      this.setToast(t('extensions.noPopup'), 'info');
+      return { ok: false, noPopup: true };
+    }
+    this.closeExtensionPopup();
+    if (this.overlay) this.closeOverlay(true);
+    if (this._closed || this.win.isDestroyed()) return { ok: false };
+    const b = this.win.getContentBounds();
+    const r = anchorRect && [anchorRect.x, anchorRect.y, anchorRect.width, anchorRect.height].every((n) => Number.isFinite(Number(n))) && Number(anchorRect.width) > 0 && Number(anchorRect.height) > 0
+      ? { x: Number(anchorRect.x), y: Number(anchorRect.y), width: Number(anchorRect.width), height: Number(anchorRect.height) }
+      : { x: Math.max(0, b.width - 44), y: 0, width: 32, height: Math.max(28, Math.min(this.chromeHeight, 44)) };
+    let view;
+    try {
+      view = new WebContentsView({
+        webPreferences: {
+          session: this.session,
+          preload: path.join(PRELOAD_DIR, 'extension-popup-preload.js'),
+          contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
+          spellcheck: false, devTools: true, backgroundThrottling: false
+        }
+      });
+    } catch (err) {
+      log().warn('Extension popup view failed', err.message);
+      this.setToast(t('extensions.popupLoadFailed'), 'error');
+      return { ok: false };
+    }
+    const wc = view.webContents;
+    const state = {
+      recordId, runtimeId: info.rt.id, title: info.action.title || info.rec.name || '', sig: this._extPopupSig(info),
+      view, wc, anchor: r, width: 0, height: 0, shown: false, rect: null, showTimer: null
+    };
+    this._extPopup = state;
+    try {
+      const children = this.win.contentView.children;
+      const idx = children.indexOf(this.overlayView);
+      if (idx >= 0) this.win.contentView.addChildView(view, idx); else this.win.contentView.addChildView(view);
+      view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
+      view.setVisible(false);
+    } catch (err) {
+      log().warn('Extension popup attach failed', err.message);
+      this._extPopup = null;
+      try { if (!wc.isDestroyed()) wc.close(); } catch (_) {}
+      this.setToast(t('extensions.popupLoadFailed'), 'error');
+      return { ok: false };
+    }
+    const isCurrent = () => this._extPopup === state;
+    const dismiss = (focusChrome) => { if (isCurrent()) this.closeExtensionPopup(focusChrome); };
+    const extPrefix = `chrome-extension://${info.rt.id}/`;
+    // Links opened by the popup (window.open / target=_blank): external pages go to a new tab, like Chrome.
+    wc.setWindowOpenHandler((details) => {
+      const url = details && typeof details.url === 'string' ? details.url : '';
+      if (isCurrent() && (/^https?:/i.test(url) || url.startsWith(extPrefix))) { dismiss(false); this.tabs.create({ url, active: true }); }
+      return { action: 'deny' };
+    });
+    wc.on('will-navigate', (e, url) => {
+      const s = typeof url === 'string' ? url : '';
+      if (s.startsWith(extPrefix)) return; // in-popup navigation inside the same extension
+      e.preventDefault();
+      if (/^https?:/i.test(s) && isCurrent()) { dismiss(false); this.tabs.create({ url: s, active: true }); }
+    });
+    wc.on('before-input-event', (event, input) => {
+      if (!input || input.type !== 'keyDown') return;
+      if (input.key === 'Escape') { event.preventDefault(); dismiss(true); return; }
+      this.onBeforeInput(wc, input, event, null);
+    });
+    wc.on('destroyed', () => {
+      if (!isCurrent()) return; // owner-initiated close already cleaned up
+      this._extPopup = null;
+      if (state.showTimer) { clearTimeout(state.showTimer); state.showTimer = null; }
+      try { if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view); } catch (_) {}
+      if (!this._closed) { this._focusChrome(); this.pushState(true); }
+    });
+    wc.on('render-process-gone', () => dismiss(true));
+    state.showTimer = setTimeout(() => { state.showTimer = null; if (isCurrent() && !state.shown) this._showExtensionPopup(state); }, 450);
+    this.pushState(true);
+    wc.loadURL(info.action.popupUrl).catch((err) => {
+      if (!isCurrent()) return;
+      const msg = String(err && err.message ? err.message : err);
+      if (/ERR_ABORTED/.test(msg)) return;
+      log().warn('Extension popup failed to load', state.title, msg);
+      dismiss(true);
+      this.setToast(t('extensions.popupLoadFailed'), 'error');
+    });
+    return { ok: true };
+  }
+
+  _showExtensionPopup(state) {
+    if (this._extPopup !== state || state.shown || this._closed || this.win.isDestroyed()) return;
+    if (state.showTimer) { clearTimeout(state.showTimer); state.showTimer = null; }
+    state.shown = true;
+    this._applyExtensionPopupBounds();
+    try { state.view.setVisible(true); state.wc.focus(); } catch (_) {}
+  }
+
+  /** Popup reported its content size (preload): fit the view to the content, capped like Chrome at 800×600. */
+  onExtensionPopupSize(wc, size) {
+    const p = this._extPopup;
+    if (!p || p.wc !== wc || !size) return;
+    const w = Math.round(Number(size.width) || 0), h = Math.round(Number(size.height) || 0);
+    if (!(w > 0) || !(h > 0)) return;
+    p.width = Math.max(1, Math.min(800, w));
+    p.height = Math.max(1, Math.min(600, h));
+    if (!p.shown) this._showExtensionPopup(p);
+    else this._applyExtensionPopupBounds();
+  }
+
+  _applyExtensionPopupBounds() {
+    const p = this._extPopup;
+    if (!p || !p.view || this._closed || this.win.isDestroyed()) return;
+    const b = this.win.getContentBounds();
+    const W = b.width, H = b.height;
+    if (W <= 0 || H <= 0) return;
+    const m = 6, gap = 4;
+    const a = p.anchor;
+    const wantW = p.width > 0 ? p.width : 320, wantH = p.height > 0 ? p.height : 240;
+    const w = Math.max(1, Math.min(wantW, Math.max(1, W - m * 2)));
+    const h = Math.max(1, Math.min(wantH, Math.max(1, H - m * 2)));
+    // Right-align the popup with the button; if that would push it past the left edge, left-align instead.
+    let x = Math.round(a.x + a.width - w);
+    if (x < m) x = Math.round(a.x);
+    if (x + w > W - m) x = W - w - m;
+    if (x < m) x = m;
+    // Prefer opening below the button; flip above when there is not enough room below.
+    let y = Math.round(a.y + a.height + gap);
+    if (y + h > H - m) {
+      const above = Math.round(a.y - gap - h);
+      if (above >= m) y = above;
+      else y = Math.max(m, H - h - m);
+    }
+    if (y < m) y = m;
+    const rect = { x, y, width: Math.round(w), height: Math.round(h) };
+    p.rect = rect;
+    try { p.view.setBounds(rect); } catch (_) {}
+  }
+
+  closeExtensionPopup(focusChrome = false) {
+    const p = this._extPopup;
+    if (!p) return false;
+    this._extPopup = null;
+    if (p.showTimer) { clearTimeout(p.showTimer); p.showTimer = null; }
+    try { if (!this.win.isDestroyed()) this.win.contentView.removeChildView(p.view); } catch (_) {}
+    try { if (p.wc && !p.wc.isDestroyed()) p.wc.close(); } catch (_) {}
+    if (!this._closed) {
+      this.pushState(true);
+      if (focusChrome) this._focusChrome();
+    }
+    return true;
+  }
+
+  _focusChrome() {
+    if (this._closed || this.win.isDestroyed()) return;
+    try { this.chromeView.webContents.focus(); } catch (_) {}
+  }
+
+  /** Active-tab snapshot for chrome.tabs.query inside a popup (synchronous request from the popup preload). */
+  _popupInfoFor(wc) {
+    const p = this._extPopup;
+    if (!p || p.wc !== wc) return null;
+    const tab = this.tabs.active;
+    if (!tab) return null;
+    const list = this.tabs.inWorkspace(tab.workspaceId);
+    const idx = list.findIndex((t) => t.id === tab.id);
+    return {
+      url: tab.url || '', title: tab.title || '', windowId: this.id, index: idx >= 0 ? idx : 0,
+      pinned: !!tab.pinned, status: tab.loading ? 'loading' : 'complete', muted: !!tab.muted
+    };
+  }
+
   // ── Toast ─────────────────────────────────────────────────────
   setToast(text, kind = 'info', extra = {}) {
     const toast = { id: ++this._toastSeq, text: String(text || ''), kind, path: extra.path || '', ts: Date.now() };
@@ -716,6 +958,8 @@ class BrowserWindowController {
     this._closed = true;
     if (this._stateTimer) { clearTimeout(this._stateTimer); this._stateTimer = null; }
     if (this._sessionTimer) { clearTimeout(this._sessionTimer); this._sessionTimer = null; }
+    try { this.ctx.extensions.removeListener('changed', this._onExtensionsChanged); } catch (_) {}
+    this.closeExtensionPopup();
     this._resolveOverlay(false);
     if (this._activeNotifs) {
       for (const n of this._activeNotifs.values()) { try { n.close(); } catch (_) {} }

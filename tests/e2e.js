@@ -53,6 +53,66 @@ function killTree(pid) {
 async function main() {
   fs.mkdirSync(RESULTS, { recursive: true });
   try { fs.rmSync(USERDATA, { recursive: true, force: true }); } catch (_) {}
+
+  // ── Extension fixtures: seed the isolated profile with two unpacked extensions ──
+  // (1) action with default_popup + icon; (2) action without popup. Both live outside USERDATA
+  // so clicking "remove" in the UI can never delete the checked-in/regenerated fixture sources.
+  const EXT_SRC = path.join(RESULTS, 'e2e-ext-src');
+  const EXT_PROFILE_ID = 'p-e2e-ext';
+  try { fs.rmSync(EXT_SRC, { recursive: true, force: true }); } catch (_) {}
+  const popupExtDir = path.join(EXT_SRC, 'popup-ext');
+  const plainExtDir = path.join(EXT_SRC, 'plain-ext');
+  fs.mkdirSync(popupExtDir, { recursive: true });
+  fs.mkdirSync(plainExtDir, { recursive: true });
+  // 16x16 solid crimson PNG (same bytes as tests/unit/extensions fixture generator).
+  fs.writeFileSync(path.join(popupExtDir, 'icon.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGP4r2X7nxLMMGrAqAGjBgwXAwBrg2Uf5K2KmwAAAABJRU5ErkJggg==', 'base64'));
+  fs.writeFileSync(path.join(popupExtDir, 'manifest.json'), JSON.stringify({
+    manifest_version: 2, name: 'PELIX E2E Popup', version: '1.0', description: 'E2E fixture: toolbar action with popup',
+    permissions: ['tabs'],
+    browser_action: { default_title: 'E2E Popup', default_popup: 'popup.html', default_icon: { 16: 'icon.png', 32: 'icon.png' } }
+  }, null, 2));
+  fs.writeFileSync(path.join(popupExtDir, 'popup.html'), [
+    '<!doctype html><html><head><meta charset="utf-8"><title>E2E Popup</title><style>',
+    'html,body{margin:0;padding:0;background:#10131a;color:#f2f4f8;font:13px/1.4 sans-serif}',
+    '#card{width:280px;height:140px;box-sizing:border-box;padding:12px}',
+    '#tab{font-size:11px;word-break:break-all;margin-top:6px}',
+    'button{margin-top:8px}',
+    '</style></head><body><div id="card"><div id="head">PELIX E2E Popup</div><div id="tab">pending</div><button id="closeBtn" type="button">Close</button></div><script src="popup.js"></script></body></html>'
+  ].join('\n'));
+  fs.writeFileSync(path.join(popupExtDir, 'popup.js'), [
+    '(function () {',
+    '  var out = document.getElementById("tab");',
+    '  function show(tabs) {',
+    '    var t = tabs && tabs[0];',
+    '    out.textContent = JSON.stringify({ count: tabs ? tabs.length : 0, active: !!(t && t.active), url: t ? String(t.url || "") : "", title: t ? String(t.title || "") : "", index: t ? t.index : -1, pinned: !!(t && t.pinned) });',
+    '  }',
+    '  if (window.chrome && chrome.tabs && chrome.tabs.query) chrome.tabs.query({ active: true, currentWindow: true }, show);',
+    '  else out.textContent = "no-tabs-api";',
+    '  document.getElementById("closeBtn").addEventListener("click", function () { window.close(); });',
+    '})();'
+  ].join('\n'));
+  fs.writeFileSync(path.join(plainExtDir, 'manifest.json'), JSON.stringify({
+    manifest_version: 2, name: 'PELIX E2E Plain', version: '1.0', description: 'E2E fixture: toolbar action without popup',
+    browser_action: { default_title: 'E2E Plain' }
+  }, null, 2));
+  const extProfileDir = path.join(USERDATA, 'profiles', EXT_PROFILE_ID);
+  fs.mkdirSync(extProfileDir, { recursive: true });
+  const seedTime = Date.now();
+  const profileMeta = { id: EXT_PROFILE_ID, name: 'E2E', color: '#ff2a3d', createdAt: seedTime };
+  fs.writeFileSync(path.join(USERDATA, 'profiles.json'), JSON.stringify({ activeProfileId: EXT_PROFILE_ID, profiles: [profileMeta] }, null, 2));
+  fs.writeFileSync(path.join(extProfileDir, 'profile.json'), JSON.stringify(profileMeta, null, 2));
+  const extRecord = (id, name, dir, extra) => Object.assign({
+    id, cwsId: '', name, version: '1.0', description: '', path: dir, source: 'folder', enabled: true, privateAllowed: false,
+    permissions: [], hostPermissions: [], warnings: [], compatible: true, partial: false, optionsPage: '', homepageUrl: '',
+    installedAt: seedTime, updatedAt: seedTime
+  }, extra || {});
+  fs.writeFileSync(path.join(extProfileDir, 'extensions.json'), JSON.stringify({
+    installed: [
+      extRecord('ext-e2e-popup', 'PELIX E2E Popup', popupExtDir, { permissions: ['tabs'] }),
+      extRecord('ext-e2e-plain', 'PELIX E2E Plain', plainExtDir)
+    ]
+  }, null, 2));
+
   const port = await freePort();
   // CalculateNativeWinOcclusion makes a covered test window count as hidden, which freezes timers/rAF/animation checks on busy desktops.
   const args = [`--pelix-userdata=${USERDATA}`, '--e2e', '--url=pelix://newtab/', `--remote-debugging-port=${port}`, '--disable-features=CalculateNativeWinOcclusion'];
@@ -954,6 +1014,230 @@ async function main() {
         assert.equal(info.rangeAfter, '54');
         assert.equal(info.final, 44, 'reset button restores the default rail size');
         assert.deepEqual(logs, []);
+      });
+
+      // ── Extension toolbar actions & popups ───────────────────────────────
+      const extBtnSel = (id) => `[data-act="ext-action"][data-id="${id}"]`;
+      const clickExtAction = (id) => ceval(`document.querySelector('${extBtnSel(id)}').click()`);
+      const popupStateClosed = () => cwait(`window.pelixChrome.call('state.get').then((r) => !r.state.extensionPopup)`, 6000);
+      const findExtPopupTarget = async (timeout = 8000) => {
+        const started = Date.now();
+        while (Date.now() - started < timeout) {
+          try {
+            const list = await getJson(`http://127.0.0.1:${port}/json/list`);
+            const t = (list || []).find((x) => /^chrome-extension:\/\/[^/]+\/popup\.html/i.test(x.url || ''));
+            if (t) return t;
+          } catch (_) {}
+          await sleep(150);
+        }
+        return null;
+      };
+      const attachPopup = async () => {
+        const t = await findExtPopupTarget();
+        assert.ok(t, 'extension popup DevTools target did not appear');
+        const pws = new WebSocket(t.webSocketDebuggerUrl);
+        await new Promise((res, rej) => { pws.onopen = res; pws.onerror = rej; });
+        let pseq = 0; const ppend = new Map(); const perrs = [];
+        pws.onmessage = (ev) => {
+          let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+          if (msg.id && ppend.has(msg.id)) {
+            const p = ppend.get(msg.id); ppend.delete(msg.id);
+            if (msg.error) p.reject(new Error(JSON.stringify(msg.error))); else p.resolve(msg.result);
+            return;
+          }
+          if (msg.method === 'Runtime.exceptionThrown') {
+            const d = msg.params.exceptionDetails;
+            perrs.push('[exception] ' + ((d.exception && d.exception.description) || d.text));
+          } else if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+            perrs.push(`[log.error] ${msg.params.entry.text} ${msg.params.entry.url || ''}`);
+          } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+            perrs.push('[console.error] ' + msg.params.args.map((a) => (a.value !== undefined ? a.value : a.description)).join(' '));
+          }
+        };
+        const psend = (method, params) => new Promise((resolve, reject) => {
+          const id = ++pseq;
+          const timer = setTimeout(() => { if (!ppend.has(id)) return; ppend.delete(id); reject(new Error(`popup CDP ${method} timed out after 15s`)); }, 15000);
+          const done = (fn) => (v) => { clearTimeout(timer); fn(v); };
+          ppend.set(id, { resolve: done(resolve), reject: done(reject) });
+          pws.send(JSON.stringify({ id, method, params: params || {} }));
+        });
+        const peval = async (expression) => {
+          const r = await psend('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+          if (r.exceptionDetails) throw new Error('popup eval failed: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
+          return r.result ? r.result.value : undefined;
+        };
+        await psend('Runtime.enable'); await psend('Log.enable');
+        return { target: t, psend, peval, perrs, close: () => { try { pws.close(); } catch (_) {} } };
+      };
+      const evalOnTarget = async (t, expression) => {
+        const w = new WebSocket(t.webSocketDebuggerUrl);
+        await new Promise((res, rej) => { w.onopen = res; w.onerror = rej; });
+        try {
+          return await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('target eval timed out')), 8000);
+            w.onmessage = (ev) => {
+              let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+              if (m.id !== 1) return;
+              clearTimeout(timer);
+              if (m.error) reject(new Error(JSON.stringify(m.error)));
+              else resolve(m.result && m.result.result ? m.result.result.value : undefined);
+            };
+            w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+          });
+        } finally { try { w.close(); } catch (_) {} }
+      };
+
+      await check('extension actions: installed extensions render toolbar buttons with icons (not layout items)', async () => {
+        assert.ok(await cwait(`document.querySelectorAll('#tbActions [data-act="ext-action"]').length === 2`), 'two extension action buttons must render');
+        const info = await ceval(`(() => {
+          const btns = [...document.querySelectorAll('#tbActions [data-act="ext-action"]')];
+          const extBtn = document.querySelector('#tbActions [data-tb="extensions"]');
+          return {
+            ids: btns.map((b) => b.getAttribute('data-id')),
+            tbAttr: btns.map((b) => b.hasAttribute('data-tb')),
+            titles: btns.map((b) => b.title),
+            icons: btns.map((b) => { const i = b.querySelector('img.ext-ic'); return i ? { ok: i.complete && i.naturalWidth > 0, prefix: i.src.slice(0, 22) } : null; }),
+            fallback: btns.map((b) => !!b.querySelector('svg')),
+            beforeExt: !!(extBtn && btns.length && btns[btns.length - 1].nextElementSibling === extBtn),
+            layoutIds: [...document.querySelectorAll('#tbActions [data-tb]')].map((e) => e.getAttribute('data-tb'))
+          };
+        })()`);
+        assert.deepEqual(info.ids, ['ext-e2e-popup', 'ext-e2e-plain']);
+        assert.deepEqual(info.tbAttr, [false, false], 'extension buttons must not belong to the customizable toolbar layout');
+        assert.deepEqual(info.titles, ['E2E Popup', 'E2E Plain']);
+        assert.ok(info.icons[0] && info.icons[0].ok, 'action icon must load from the manifest default_icon');
+        assert.match(info.icons[0].prefix, /^data:image\/png;base64,/);
+        assert.equal(info.icons[1], null);
+        assert.deepEqual(info.fallback, [false, true], 'extension without an icon falls back to the puzzle glyph');
+        assert.equal(info.beforeExt, true, 'extension actions sit right before the Extensions button');
+        assert.deepEqual(info.layoutIds, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
+        const st = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+        assert.deepEqual(st.extensionActions.map((a) => ({ id: a.id, type: a.type, title: a.title, hasPopup: a.hasPopup })), [
+          { id: 'ext-e2e-popup', type: 'browser_action', title: 'E2E Popup', hasPopup: true },
+          { id: 'ext-e2e-plain', type: 'browser_action', title: 'E2E Plain', hasPopup: false }
+        ]);
+        assert.ok(/^data:image\/png;base64,/.test(st.extensionActions[0].icon));
+        assert.equal(st.extensionActions[1].icon, '');
+        assert.equal(st.extensionPopup, null);
+      });
+
+      await check('extension popup: click opens a sized popup with active-tab data and closes via window.close()', async () => {
+        const st0 = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+        const active = st0.tabs.find((t) => t.id === st0.activeTabId);
+        assert.ok(active && active.url, 'active tab snapshot expected');
+        await clickExtAction('ext-e2e-popup');
+        const pop = await attachPopup();
+        try {
+          let info = null;
+          for (let i = 0; i < 60; i++) {
+            const txt = await pop.peval(`document.getElementById('tab') ? document.getElementById('tab').textContent : ''`);
+            if (txt && txt !== 'pending' && txt !== 'no-tabs-api') { info = JSON.parse(txt); break; }
+            await sleep(100);
+          }
+          assert.ok(info, 'popup script did not receive the chrome.tabs.query result');
+          assert.equal(info.count, 1, 'active tab query returns exactly the PELIX active tab');
+          assert.equal(info.active, true);
+          assert.equal(info.url, active.url, 'popup sees the active PELIX tab URL');
+          assert.equal(info.index, 0);
+          const ui = await pop.peval(`({ title: document.title, w: window.innerWidth, h: window.innerHeight, bridge: typeof window.pelixChrome, req: typeof require, chromeTabs: !!(window.chrome && chrome.tabs) })`);
+          assert.equal(ui.title, 'E2E Popup');
+          assert.equal(ui.w, 280, 'popup view width must fit the content');
+          assert.equal(ui.h, 140, 'popup view height must fit the content');
+          assert.equal(ui.bridge, 'undefined', 'extension popup must not see the browser UI bridge');
+          assert.equal(ui.req, 'undefined', 'extension popup has no Node require');
+          assert.equal(ui.chromeTabs, true);
+          assert.ok(await cwait(`(() => { const b = document.querySelector('${extBtnSel('ext-e2e-popup')}'); return b && b.classList.contains('open') && b.getAttribute('aria-expanded') === 'true'; })()`), 'action button did not switch to the open state');
+          const st1 = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+          assert.equal(st1.extensionPopup && st1.extensionPopup.id, 'ext-e2e-popup');
+          assert.equal(st1.extensionPopup.title, 'E2E Popup');
+          assert.deepEqual(pop.perrs, [], 'popup console errors');
+          // window.close() from the popup page closes the popup view and resets the button.
+          await pop.peval(`(() => { setTimeout(() => document.getElementById('closeBtn').click(), 0); return true; })()`);
+          assert.ok(await popupStateClosed(), 'window.close() must close the extension popup');
+          assert.ok(await cwait(`!document.querySelector('${extBtnSel('ext-e2e-popup')}').classList.contains('open') && document.querySelector('${extBtnSel('ext-e2e-popup')}').getAttribute('aria-expanded') !== 'true'`), 'action button open state did not reset');
+        } finally { pop.close(); }
+        assert.equal(await findExtPopupTarget(600), null, 'popup target must disappear after closing');
+      });
+
+      await check('extension popup: Escape, outside click and tab switch close it', async () => {
+        // Escape delivered inside the popup.
+        await clickExtAction('ext-e2e-popup');
+        let pop = await attachPopup();
+        try {
+          await pop.psend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 }).catch(() => {});
+        } finally { pop.close(); }
+        assert.ok(await popupStateClosed(), 'Escape must close the extension popup');
+
+        // A press in the chrome bar outside extension action buttons dismisses the popup.
+        await clickExtAction('ext-e2e-popup');
+        pop = await attachPopup(); pop.close();
+        await ceval(`document.getElementById('tabbar').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 }))`);
+        assert.ok(await popupStateClosed(), 'outside click in chrome must close the extension popup');
+
+        // Clicking the same action button again toggles it closed.
+        await clickExtAction('ext-e2e-popup');
+        pop = await attachPopup(); pop.close();
+        await clickExtAction('ext-e2e-popup');
+        assert.ok(await popupStateClosed(), 'second click on the action button must toggle the popup closed');
+
+        // Tab switches close it.
+        await clickExtAction('ext-e2e-popup');
+        pop = await attachPopup(); pop.close();
+        const st = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+        const orig = st.tabs.find((t) => t.isActive);
+        let other = st.tabs.find((t) => !t.isActive);
+        let created = null;
+        if (!other) {
+          await ceval(`window.pelixChrome.call('tabs.action', { cmd: 'new' })`);
+          assert.ok(await popupStateClosed(), 'opening a new tab must close the extension popup');
+          const st2 = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+          created = st2.tabs.find((t) => t.id !== orig.id);
+        } else {
+          await ceval(`window.pelixChrome.call('tabs.action', { cmd: 'activate', id: ${JSON.stringify(other.id)} })`);
+          assert.ok(await popupStateClosed(), 'activating another tab must close the extension popup');
+        }
+        await ceval(`window.pelixChrome.call('tabs.action', { cmd: 'activate', id: ${JSON.stringify(orig.id)} })`);
+        assert.ok(await cwait(`window.pelixChrome.call('state.get').then((r) => r.state.activeTabId === ${JSON.stringify(orig.id)})`), 'original tab must be re-activated');
+        if (created) await ceval(`window.pelixChrome.call('tabs.action', { cmd: 'close', id: ${JSON.stringify(created.id)} })`);
+      });
+
+      await check('extension actions: no-popup click shows an honest toast; context menu opens the extension menu', async () => {
+        await clickExtAction('ext-e2e-plain');
+        let toast = '';
+        for (let i = 0; i < 50; i++) {
+          toast = await ceval(`(() => { const el = document.querySelector('#toasts .ctoast'); return el ? el.textContent : ''; })()`);
+          if (toast && /всплывающего окна|no popup/i.test(toast)) break;
+          await sleep(100);
+        }
+        assert.match(toast, /всплывающего окна|no popup/i, 'clicking an action without a popup must explain the Electron limitation');
+        assert.ok(await cwait(`!document.querySelector('#toasts .ctoast')`, 6000), 'toast must auto-dismiss');
+        const st = (await ceval(`window.pelixChrome.call('state.get')`)).state;
+        assert.equal(st.extensionPopup, null, 'no popup view for an action without default_popup');
+
+        // Right click on an extension button opens the extension menu overlay.
+        await ceval(`(() => { const b = document.querySelector('${extBtnSel('ext-e2e-popup')}'); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) })); return true; })()`);
+        assert.ok(await cwait(`window.pelixChrome.call('state.get').then((r) => !!(r.state.overlayOpen && r.state.overlayOpen.kind === 'menu' && r.state.overlayOpen.tag === 'extension'))`), 'extension context menu did not open');
+        let labels = null;
+        let header = '';
+        for (let i = 0; i < 40; i++) {
+          try {
+            const list = await getJson(`http://127.0.0.1:${port}/json/list`);
+            const ot = (list || []).find((x) => /^pelix:\/\/chrome\/overlay\.html/i.test(x.url || ''));
+            if (ot) {
+              const got = await evalOnTarget(ot, `({ header: (document.querySelector('.ov-menu .menu-head') || {}).textContent || '', labels: [...document.querySelectorAll('.ov-menu .menu-row .m-label')].map((e) => e.textContent) })`);
+              if (got && got.labels && got.labels.length) { labels = got.labels; header = got.header; break; }
+            }
+          } catch (_) {}
+          await sleep(120);
+        }
+        assert.equal(header, 'PELIX E2E Popup');
+        assert.equal(labels && labels.length, 4, 'enabled action menu: reload, disable, remove, manage');
+        assert.match(labels[0], /Перезагрузить|Reload/);
+        assert.match(labels[1], /Отключить|Disable/);
+        assert.match(labels[2], /Удалить|Remove/);
+        assert.match(labels[3], /Управление расширениями|Manage extensions/);
+        await ceval(`window.pelixChrome.call('overlay.command', { cmd: 'close' })`);
+        assert.ok(await cwait(`window.pelixChrome.call('state.get').then((r) => !r.state.overlayOpen)`), 'extension menu did not close');
       });
 
       await check('chrome toolbar: no console errors during customization', async () => {

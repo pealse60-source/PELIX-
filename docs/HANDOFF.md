@@ -1,10 +1,48 @@
 # PELIX — передача следующей сессии
 
-Дата: 2026-12-26 · Версия: 1.0.0 · Ветка: `main` · Статус: Game Mode всегда включён и не отключается, UI нагрузки/Game Mode удалён, исправлено авто-открытие/сворачивание окон при выходе из игры, добавлен свободный редактор объектов новой вкладки; тесты 81/81 unit и 34/34 E2E проходят
+Дата: 2026-12-26 · Версия: 1.0.0 · Ветка: `main` · Статус: добавлены кнопки действий расширений на панели инструментов и всплывающие окна `default_popup`; тесты 89/89 unit и 38/38 E2E проходят
 
 ---
 
-## Свободный редактор новой вкладки: перетаскивание и размер каждого объекта — 2026-12-26 (последняя)
+## Кнопки и всплывающие окна расширений на панели — 2026-12-26 (последняя)
+
+**Статус:** готово и проверено (unit 89/89, E2E 38/38). Встроенный VPN/прокси не добавлялись. Реальный профиль `%APPDATA%\PELIX` не затрагивался (E2E использует `--pelix-userdata=test-results/e2e-userdata`).
+
+### Что сделано
+
+- **Метаданные кнопки** (`main/extensions.js`): `extractActionMeta()` читает `action` → `browser_action` → `page_action` (MV3/MV2) и берёт `default_popup`, `default_title`, `default_icon`. `analyzeManifest()` больше не помечает эти поля как неподдерживаемые; предупреждения остаются для `page_action` (показывается всегда, без условий по URL), MV3 partial, `declarative_net_request`, `side_panel`, `native_messaging_hosts`, `proxy` и неизвестных разрешений. `actionFor(record, rt)` отдаёт `{type, title, popup, popupUrl, icon}`; `icon` — data URL: растровые иконки ужимаются `nativeImage` до 32 px PNG (чтобы не раздувать каждое state-сообщение), svg/gif/webp инлайнятся до 128 КБ, путь иконки проверяется `resolveInsideRoot()` (без выхода из папки расширения). Кэш `_actionCache` сбрасывается в `_save()` (загрузка/переключение/удаление/перезагрузка). Добавлен `reload(id)` — перезагрузка включённого расширения из сохранённой папки со снятием старого runtime.
+- **Кнопки на панели** (`renderer/chrome/chrome.js`, `chrome.css`): для каждого включённого и загруженного расширения с действием рисуется `button.tbtn.ext-btn[data-act="ext-action"][data-id]` с `<img class="ext-ic">` (или SVG-puzzle, если иконки нет), `title` = `default_title || имя расширения`. Кнопки стоят непосредственно перед кнопкой «Расширения» (или в конце правой зоны, если она скрыта), не имеют `data-tb` и не входят в раскладку/редактор панели; в режиме правки скрыты CSS, при ширине <660 px получают `hide-l2`. Клик → `extension.action` с прямоугольником кнопки; правый клик → `extension.menu`; открытый popup помечается классом `open` и `aria-expanded="true"`. При открытом popup нажатие мыши в chrome вне кнопок действий шлёт `extension.popup {cmd:'close'}`.
+- **Popup** (`main/controller.js`, `preload/extension-popup-preload.js`): ленивый `WebContentsView` в сессии окна (обычная сессия профиля или приватная сессия окна), `preload/extension-popup-preload.js`, `contextIsolation:true`, `sandbox:true`, `nodeIntegration:false`, без `backgroundThrottling`. Вставляется в `contentView.children` на индекс `overlayView` (выше вкладок, ниже меню/оверлеев), скрыт до первого замера размера (страховой таймер 450 мс), позиционируется у кнопки: правый край popup совмещён с правым краем кнопки (если не помещается — левый край по кнопке), `y = низ кнопки + 4`, при нехватке места снизу переворачивается вверх, затем клампится в окно с отступом 6 px; размер — по содержимому, максимум 800×600, стартовый fallback 320×240. Preload: синхронно берёт у main снимок активной вкладки, патчит `chrome.tabs.query`/`tabs.get(-1)` в main world (активная вкладка PELIX как синтетическая запись `id:-1`, фильтр `chrome-extension:` вкладок, поддержка `active/currentWindow/lastFocusedWindow/windowId/url/title/status/pinned/...`, callback и Promise), меряет контент (Range + объединение видимых потомков, `position:fixed` пропускается, ResizeObserver + MutationObserver + 10 опросов по 200 мс) и шлёт `pelix-ext-popup-size`; Escape шлёт `pelix-ext-popup-command 'close'` (main также ловит Escape в `before-input-event`).
+- **Закрытие popup**: `window.close()`/`destroyed`, Esc, клик вне кнопки в chrome, переключение вкладки (`onTabFocus`, `tabsChanged`, `attachTabView`), `setOverlay`/`closeTransientOverlay` (меню, панели, blur окна), `onWorkspaceChanged`, `runAction`, `_onClosed`, изменение списка расширений (`_syncExtensionPopup`: отключение/удаление/обновление/смена popup). Навигация внутри popup разрешена только по `chrome-extension://<runtimeId>/`; http(s)-ссылки (`will-navigate`, `window.open`, `setWindowOpenHandler`) открываются новой активной вкладкой, popup закрывается. Ошибка загрузки (кроме `ERR_ABORTED`) → тост `extensions.popupLoadFailed`.
+- **Контекстное меню кнопки** (`main/controller-ui.js openExtensionMenu`): «Настройки» (если есть `options_ui`/`options_page`), «Перезагрузить», «Отключить»/«Включить», «Удалить» (через существующие команды панели расширений), «Управление расширениями» (`openExtensionsPanelFromLast`); заголовок — имя расширения. Кнопка без `default_popup` не изображает обработчик: показывается тост `extensions.noPopup` (в Electron нет доставки `chrome.action.onClicked`).
+- **Приватные окна**: `_privateExtRuntime` хранит runtime расширений, загруженных в приватной сессии окна (`_loadPrivateExtensions`); кнопки приватного окна строятся только по этим runtime, обычного — только по `extensions.runtime`.
+- **IPC и безопасность** (`main/ipc.js`, `main/window-manager.js`): `handleUi` получил `extension.action`, `extension.popup`, `extension.menu`. Каналы popup-preload (`pelix-ext-popup-info` sync, `pelix-ext-popup-size`, `pelix-ext-popup-command`) принимаются только от main frame `webContents`, найденного через `findExtPopupByWebContents()`; в `findUiByWebContents()` popup нет, поэтому `pelix:call` из popup запрещён (проверено E2E: `typeof window.pelixChrome === 'undefined'`, `require` недоступен).
+- **Состояние chrome**: в `buildChromeState()` добавлены `extensionActions` (`[{id,type,title,icon,hasPopup}]`) и `extensionPopup` (`{id,title}` или `null`). `list()` расширений не менялся.
+- **Локали**: `extensions.menu.manage`, `extensions.menu.reload`, `extensions.noPopup`, `extensions.popupLoadFailed` в `locales/ru.json` и `locales/en.json` (структурный паритет сохранён).
+
+### Проверено в этой итерации
+
+| Проверка | Команда | Результат |
+|---|---|---|
+| Юнит-тесты | `node --test tests\unit\` | **89 / 89 PASS** (+8 в `tests/unit/extensions.test.js`) |
+| E2E (реальный Electron, изолированный профиль с 2 фикстурами расширений) | `node tests\e2e.js` | **38 / 38 PASS** (+4 проверки кнопок/popup/меню, `test-results/e2e-out.txt`) |
+
+### Ограничения (честно)
+
+- Нет badge и динамических `chrome.action.setIcon/setTitle/setBadgeText/setPopup`: иконка/подпись фиксируются на момент загрузки/обновления; `page_action` показывается всегда.
+- Нет `chrome.action.onClicked` — клик по кнопке без `default_popup` показывает тост.
+- Popup — прямоугольный слой без стрелки/тени; `chrome.tabs.query` в popup видит активную вкладку PELIX (синтетическая запись) и собственные контексты расширения, но не полный список вкладок браузера; `chrome.tabs.executeScript`/`scripting` на произвольных страницах Electron не предоставляет.
+- Приватное окно использует runtime, загруженный при его создании: включение расширения с «Разрешить в приватных окнах» подхватывается после открытия нового приватного окна.
+- Реальные расширения из Chrome Web Store (VPN/прокси, сложные MV3-popup) вручную не проверялись — только фикстуры распакованных расширений. Подробнее — `docs/LIMITATIONS.md` п. 1.
+
+### Следующая задача
+
+1. Перезапустить открытый PELIX и вручную проверить кнопки/popup на реальном профиле с установленным расширением (включая кнопку без popup и контекстное меню).
+2. При необходимости — пересобрать `dist/` и установщик (`scripts\package.ps1` → `scripts\build-installer.ps1`) и прогнать E2E упакованной сборки.
+
+---
+
+## Свободный редактор новой вкладки: перетаскивание и размер каждого объекта — 2026-12-26 (предыдущая)
 
 **Статус:** готово и проверено (unit 81/81, E2E 34/34, лог `test-results/e2e-latest.log`, скриншот `test-results/shot-free.png`). Реальный профиль `%APPDATA%\PELIX` не затрагивался.
 

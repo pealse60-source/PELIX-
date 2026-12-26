@@ -285,6 +285,21 @@ async function handleUi(appCtx, ctrl, role, method, payload) {
       else if (kind === 'extensions') ctrl.openExtensionsPanel(rect);
       return { ok: true };
     }
+    // ── Extension toolbar actions & popups ─────────────────────
+    case 'extension.action': {
+      const rect = rectToWindow(ctrl, role, payload.rect);
+      const res = await ctrl.toggleExtensionAction(payload.id, rect);
+      return { ok: !!(res && res.ok), closed: !!(res && res.closed), noPopup: !!(res && res.noPopup) };
+    }
+    case 'extension.popup': {
+      if (payload.cmd === 'close') ctrl.closeExtensionPopup(payload.focus === true);
+      return { ok: true };
+    }
+    case 'extension.menu': {
+      const p = windowPoint(ctrl, role, payload.x, payload.y);
+      ctrl.openExtensionMenu(payload.id, p.x, p.y);
+      return { ok: true };
+    }
 
     default:
       return { ok: false, error: `unknown_method:${method}` };
@@ -416,6 +431,30 @@ function registerIpc(appCtx) {
   if (registered) return;
   registered = true;
   ipcMain.handle('pelix:call', (event, method, payload) => handleCall(appCtx, event, method, payload));
+
+  // Extension action popup preload (sandboxed, extension session): only its own main frame is accepted.
+  const popupSender = (event) => {
+    try {
+      const wc = event.sender;
+      if (!wc || event.senderFrame !== wc.mainFrame) return null;
+      const found = appCtx.windows.findExtPopupByWebContents(wc);
+      return found ? found.controller : null;
+    } catch (_) { return null; }
+  };
+  ipcMain.on('pelix-ext-popup-info', (event) => {
+    let info = null;
+    try { const ctrl = popupSender(event); if (ctrl) info = ctrl._popupInfoFor(event.sender); } catch (_) { info = null; }
+    event.returnValue = info || null;
+  });
+  ipcMain.on('pelix-ext-popup-size', (event, size) => {
+    const ctrl = popupSender(event);
+    if (!ctrl || !size || typeof size !== 'object') return;
+    try { ctrl.onExtensionPopupSize(event.sender, { width: Number(size.width), height: Number(size.height) }); } catch (_) {}
+  });
+  ipcMain.on('pelix-ext-popup-command', (event, cmd) => {
+    const ctrl = popupSender(event);
+    if (ctrl && cmd === 'close') { try { ctrl.closeExtensionPopup(true); } catch (_) {} }
+  });
 }
 
 module.exports = { registerIpc };

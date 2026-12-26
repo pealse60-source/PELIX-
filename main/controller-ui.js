@@ -632,11 +632,12 @@ proto._runExtensionCommand = async function (cmd) {
       }
       case 'enable': { const r = await ext.enable(id); if (!r.loaded && r.error) this.setToast(`${t('extensions.loadFailed')}: ${r.error}`, 'error'); break; }
       case 'disable': await ext.disable(id); break;
+      case 'reload': { const r = await ext.reload(id); if (r.ok && !r.loaded) this.setToast(`${t('extensions.loadFailed')}${r.error ? `: ${r.error}` : ''}`, 'error'); break; }
       case 'remove': {
         const rec = ext.installed.find((x) => x.id === id);
         if (!rec) break;
         const ok = await this.confirm({ title: t('extensions.removeTitle'), message: t('extensions.removeConfirm', { name: rec.name }), confirmLabel: t('extensions.remove'), danger: true });
-        if (!ok) { this.openExtensionsPanelFromLast(); return; }
+        if (!ok) { if (!cmd.fromMenu) this.openExtensionsPanelFromLast(); return; }
         await ext.remove(id);
         this.setToast(t('extensions.removedToast', { name: rec.name }));
         break;
@@ -667,6 +668,38 @@ proto._runExtensionCommand = async function (cmd) {
     this.setToast(String(err && err.message ? err.message : err), 'error');
   }
   await keepPanel();
+};
+
+/** Context menu of an extension action button on the toolbar. */
+proto.openExtensionMenu = function (id, wx, wy) {
+  const ext = this.ctx.extensions;
+  const rec = ext.installed.find((r) => r.id === id);
+  if (!rec) return;
+  const t = (k, v) => this.ctx.t(k, v);
+  const info = this._extensionActionInfo(id);
+  const items = [];
+  if (rec.enabled && info) {
+    if (rec.optionsPage) items.push({ id: 'ext:options', label: t('extensions.options'), icon: 'settings' });
+    items.push({ id: 'ext:reload', label: t('extensions.menu.reload'), icon: 'refresh' });
+    items.push({ separator: true });
+  }
+  items.push({ id: 'ext:toggle', label: rec.enabled ? t('extensions.disable') : t('extensions.enable'), icon: 'power' });
+  items.push({ separator: true });
+  items.push({ id: 'ext:remove', label: t('extensions.remove'), icon: 'trash', danger: true });
+  items.push({ id: 'ext:manage', label: t('extensions.menu.manage'), icon: 'puzzle' });
+  if (this._extPopup) this.closeExtensionPopup();
+  this.openPointMenu({
+    items, x: wx, y: wy, width: 260, focusReturn: 'chrome', tag: 'extension', header: rec.name || '',
+    onSelect: (itemId) => {
+      if (itemId === 'ext:options') {
+        const url = ext.openOptionsUrl(id);
+        if (url) this.tabs.create({ url, active: true }); else this.setToast(t('extensions.noOptionsPage'), 'error');
+      } else if (itemId === 'ext:reload') this._runExtensionCommand({ action: 'reload', id });
+      else if (itemId === 'ext:toggle') this._runExtensionCommand({ action: rec.enabled ? 'disable' : 'enable', id });
+      else if (itemId === 'ext:remove') this._runExtensionCommand({ action: 'remove', id, fromMenu: true });
+      else if (itemId === 'ext:manage') this.openExtensionsPanelFromLast();
+    }
+  });
 };
 
 proto.openExtensionsPanelFromLast = function () {

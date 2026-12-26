@@ -176,6 +176,14 @@ class WindowManager {
     return null;
   }
 
+  /** Extension action popup views are deliberately not part of findUiByWebContents: they cannot call pelix:call. */
+  findExtPopupByWebContents(wc) {
+    for (const c of this.controllers.values()) {
+      if (c._extPopup && c._extPopup.wc === wc) return { controller: c };
+    }
+    return null;
+  }
+
   /** Route a session permission request to the window that owns the requesting webContents. */
   routePermissionRequest(network, req) {
     let target = null;

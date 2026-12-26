@@ -14,6 +14,27 @@ const SUPPORTED_APIS_NOTE = ['devtools', 'extension', 'management', 'runtime', '
 const CWS_ID_RE = /^[a-p]{32}$/;
 const CWS_VERSION = '146.0.0.0';
 const MAX_EXTENSION_BYTES = 150 * 1024 * 1024;
+const MAX_ACTION_ICON_BYTES = 256 * 1024;
+const MAX_INLINE_ICON_BYTES = 128 * 1024;
+const ACTION_ICON_MIME = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.bmp': 'image/bmp'
+};
+
+/** Toolbar action metadata from action / browser_action / page_action (manifest v2 or v3). */
+function extractActionMeta(manifest) {
+  if (!manifest || typeof manifest !== 'object') return null;
+  const type = manifest.action ? 'action' : (manifest.browser_action ? 'browser_action' : (manifest.page_action ? 'page_action' : ''));
+  if (!type) return null;
+  const raw = manifest[type];
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    type,
+    popup: typeof raw.default_popup === 'string' ? raw.default_popup.trim() : '',
+    title: typeof raw.default_title === 'string' ? raw.default_title.trim() : '',
+    icon: raw.default_icon === undefined ? null : raw.default_icon
+  };
+}
 
 function analyzeManifest(manifest) {
   const warnings = [];
@@ -26,17 +47,17 @@ function analyzeManifest(manifest) {
   }
   if (Array.isArray(manifest.optional_permissions)) for (const p of manifest.optional_permissions) addPerm(p);
   // API access implied by host permissions is supported.
-  if (manifest.action || manifest.browser_action || manifest.page_action) {
-    warnings.push('Панель расширения (action/browser_action) не поддерживается: кнопка и попап не появятся. Доступ к настройкам — через «Открыть страницу настроек».');
-  }
+  // Toolbar buttons and default_popup are supported (action/browser_action/page_action);
+  // dynamic action APIs (badge/title/icon changes) and page_action URL rules are not.
+  if (manifest.page_action) warnings.push('page_action показывается в панели всегда: условия показа по URL не учитываются.');
   if (manifest.side_panel) warnings.push('Side Panel не поддерживается Electron.');
   if (manifest.declarative_net_request) warnings.push('declarativeNetRequest (блокировка MV3) не поддерживается Electron.');
   if (manifest.native_messaging_hosts) warnings.push('Native messaging не поддерживается.');
-  if (manifest.manifest_version === 3) warnings.push('Manifest V3 поддерживается частично: service worker, scripting и storage могут работать, action/alarms/cookies/declarativeNetRequest — нет.');
+  if (manifest.manifest_version === 3) warnings.push('Manifest V3 поддерживается частично: service worker, scripting, storage и кнопка action могут работать; alarms/cookies/declarativeNetRequest — нет.');
   if (Array.isArray(manifest.permissions) && manifest.permissions.includes('proxy')) warnings.push('chrome.proxy не поддерживается Electron: VPN/прокси-расширения, использующие его, не смогут устанавливать соединение.');
   for (const p of unsupported) warnings.push(`Неподдерживаемое разрешение/API: ${p}`);
   if (manifest.options_ui || manifest.options_page) warnings.push('Страница настроек расширения может не открываться штатно; PELIX попробует открыть её напрямую.');
-  const hasUnsupported = unsupported.length > 0 || !!(manifest.action || manifest.browser_action || manifest.page_action || manifest.declarative_net_request || manifest.side_panel);
+  const hasUnsupported = unsupported.length > 0 || !!(manifest.declarative_net_request || manifest.side_panel);
   return {
     permissions,
     hostPermissions: Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [],
@@ -46,6 +67,27 @@ function analyzeManifest(manifest) {
     partial: manifest.manifest_version === 3 && unsupported.length === 0,
     supportedApis: SUPPORTED_APIS_NOTE
   };
+}
+
+function resolveInsideRoot(root, rel) {
+  const clean = String(rel || '').replace(/^\/+/, '');
+  if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.includes('\0')) return null;
+  const base = path.resolve(root);
+  const file = path.resolve(base, clean);
+  if (file !== base && !file.startsWith(base + path.sep)) return null;
+  return file;
+}
+
+function pickIconPath(spec) {
+  if (typeof spec === 'string') return spec;
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return '';
+  const entries = Object.entries(spec)
+    .map(([k, v]) => ({ size: Number(k) || 0, path: typeof v === 'string' ? v : '' }))
+    .filter((e) => e.path);
+  if (!entries.length) return '';
+  entries.sort((a, b) => a.size - b.size);
+  const preferred = entries.find((e) => e.size >= 32);
+  return (preferred || entries[entries.length - 1]).path;
 }
 
 function validateManifest(manifest) {
@@ -115,11 +157,74 @@ class ExtensionManager extends EventEmitter {
     this.store.on('error', () => {});
     this.runtime = new Map(); // record id → Electron.Extension
     this.loadErrors = new Map();
+    this._actionCache = new Map(); // record/runtime key → toolbar action metadata (incl. icon data URL)
     this.busy = false;
   }
 
   get installed() { return this.store.data.installed; }
-  _save() { this.store.save(); this.emit('changed'); }
+  _save() { this._actionCache.clear(); this.store.save(); this.emit('changed'); }
+
+  /** Toolbar action metadata for a loaded extension: title, popup URL and icon data URL. */
+  actionFor(record, rtOverride) {
+    if (!record) return null;
+    const rt = rtOverride || this.runtime.get(record.id);
+    if (!rt) return null;
+    const key = `${record.id}|${record.updatedAt || 0}|${record.version || ''}|${rt.id}|${rt.version || ''}`;
+    if (this._actionCache.has(key)) return this._actionCache.get(key);
+    let manifest = rt.manifest;
+    if (!manifest) { try { manifest = readManifestDir(record.path); } catch (_) { manifest = null; } }
+    const meta = extractActionMeta(manifest || {});
+    if (!meta) { this._actionCache.set(key, null); return null; }
+    let popupUrl = '';
+    if (meta.popup) {
+      try {
+        const u = new URL(meta.popup.replace(/^\/+/, ''), rt.url);
+        if (u.protocol === 'chrome-extension:' && u.host === rt.id) popupUrl = u.href;
+      } catch (_) { popupUrl = ''; }
+    }
+    const result = {
+      type: meta.type,
+      title: meta.title || rt.name || record.name || '',
+      popup: meta.popup,
+      popupUrl,
+      icon: this._readActionIcon(record, meta.icon)
+    };
+    this._actionCache.set(key, result);
+    return result;
+  }
+
+  _readActionIcon(record, spec) {
+    const rel = pickIconPath(spec);
+    if (!rel || !record || !record.path) return '';
+    const file = resolveInsideRoot(record.path, rel);
+    if (!file) return '';
+    const ext = path.extname(file).toLowerCase();
+    const mime = ACTION_ICON_MIME[ext];
+    if (!mime) return '';
+    try {
+      const st = fs.statSync(file);
+      if (!st.isFile() || st.size <= 0 || st.size > MAX_ACTION_ICON_BYTES) return '';
+      // Raster icons are downscaled to a 32px PNG data URL: the icon is part of every chrome state
+      // broadcast, so a raw 256px PNG would bloat each state push. SVG/GIF/WebP are inlined as-is.
+      if (['.png', '.jpg', '.jpeg', '.ico', '.bmp'].includes(ext)) {
+        try {
+          const { nativeImage } = require('electron');
+          if (nativeImage && typeof nativeImage.createFromPath === 'function') {
+            const img = nativeImage.createFromPath(file);
+            if (img && !img.isEmpty()) {
+              const sz = img.getSize();
+              const big = Math.max(sz.width || 0, sz.height || 0);
+              const scaled = big > 32 ? img.resize(sz.width >= sz.height ? { height: 32, quality: 'best' } : { width: 32, quality: 'best' }) : img;
+              const url = scaled.toDataURL();
+              if (typeof url === 'string' && /^data:image\//i.test(url) && url.length <= 24 * 1024) return url;
+            }
+          }
+        } catch (_) { /* fall through to the raw inline */ }
+      }
+      if (st.size > MAX_INLINE_ICON_BYTES) return '';
+      return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+    } catch (_) { return ''; }
+  }
 
   list() {
     const records = this.installed.map((r) => {
@@ -254,6 +359,18 @@ class ExtensionManager extends EventEmitter {
     return { ok: true };
   }
 
+  /** Reload an enabled extension from its stored folder (picks up edited files, clears the old runtime). */
+  async reload(id) {
+    const record = this.installed.find((r) => r.id === id);
+    if (!record) throw new Error('Расширение не найдено');
+    if (!record.enabled) return { ok: true, loaded: false, error: '' };
+    const rt = this.runtime.get(id);
+    if (rt) { try { this.ctx.session.extensions.removeExtension(rt.id); } catch (_) {} this.runtime.delete(id); }
+    const res = await this.loadRecord(record);
+    this._save();
+    return { ok: true, loaded: res.ok, error: res.error || '' };
+  }
+
   async remove(id) {
     const idx = this.installed.findIndex((r) => r.id === id);
     if (idx < 0) throw new Error('Расширение не найдено');
@@ -332,4 +449,4 @@ class ExtensionManager extends EventEmitter {
   }
 }
 
-module.exports = { ExtensionManager, analyzeManifest, validateManifest, fetchCwsCrx, SUPPORTED_PERMISSIONS, CWS_ID_RE };
+module.exports = { ExtensionManager, analyzeManifest, extractActionMeta, validateManifest, fetchCwsCrx, SUPPORTED_PERMISSIONS, CWS_ID_RE };

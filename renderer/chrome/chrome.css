@@ -158,6 +158,12 @@ input { font: inherit; color: inherit; }
 .tbtn:hover { background: rgba(255, 42, 61, .2); border-color: rgba(255, 90, 106, .42); color: #fff; box-shadow: 0 0 12px rgba(255, 42, 61, .28); }
 .tbtn.active { color: #fff; background: rgba(255, 42, 61, .26); border-color: rgba(255, 100, 116, .62); box-shadow: 0 0 14px rgba(255, 42, 61, .36); }
 .tbtn .bdg { position: absolute; top: 1px; right: 1px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; box-shadow: 0 0 8px rgba(255, 42, 61, .7); }
+/* Extension action buttons (rendered from installed extensions; not layout items). */
+.ext-btn { padding: 0; overflow: hidden; }
+.ext-btn .ext-ic { width: 18px; height: 18px; object-fit: contain; display: block; pointer-events: none; border-radius: 4px; }
+.ext-btn.open { color: #fff; background: rgba(255, 42, 61, .26); border-color: rgba(255, 100, 116, .62); box-shadow: 0 0 14px rgba(255, 42, 61, .36); }
+.ext-btn.hide-l2 { display: none; }
+.toolbar.tb-editing .ext-btn { display: none !important; }
 
 /* ── Toolbar customization (direct edit mode on the bar) ── */
 .toolbar.tb-editing .omnibox { pointer-events: none; opacity: .5; }

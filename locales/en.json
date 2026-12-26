@@ -339,9 +339,15 @@
     "installing": "Installing…",
     "loadErrorLabel": "Load error",
     "loadFailed": "Failed to load the extension",
+    "menu": {
+      "manage": "Manage extensions",
+      "reload": "Reload"
+    },
     "noOptionsPage": "This extension has no options page",
+    "noPopup": "This extension has no popup; toolbar button click handlers are not available in Electron",
     "options": "Options",
     "permissionsLabel": "Permissions",
+    "popupLoadFailed": "Failed to open the extension popup",
     "privateAllowed": "Allow in private windows",
     "privateHint": "Extensions are disabled in private mode by default",
     "remove": "Remove",
