@@ -125,14 +125,16 @@ async function runOne(app, scenario, webBase) {
       const want = 10;
       for (let i = 1; i < want; i++) {
         const before = (await targets(port)).length;
-        const t = (await targets(port))[0];
-        await cdpEval(t, `window.open(${JSON.stringify(webBase + '/p/' + i)}, '_blank')`, true);
+        const list = await targets(port);
+        // Open from the benchmark page itself (old PELIX also has internal UI page targets in its window).
+        const t = list.find((x) => (x.url || '').startsWith(webBase)) || list[0];
+        await cdpEval(t, `(() => { window.open(${JSON.stringify(webBase + '/p/' + i)}, '_blank'); return true; })()`, true);
         const ok = await waitFor(async () => (await targets(port)).length > before, 10000, 80);
         if (!ok) { res.tabsOpened = (await targets(port)).length; throw new Error(`tab ${i} did not open (pages=${before})`); }
       }
-      // Wait until every page reports complete.
+      // Wait until every benchmark page reports complete.
       await waitFor(async () => {
-        const list = await targets(port);
+        const list = (await targets(port)).filter((x) => (x.url || '').startsWith(webBase));
         if (list.length < want) return false;
         for (const t of list) { try { if ((await cdpEval(t, 'document.readyState')) !== 'complete') return false; } catch (_) { return false; } }
         return true;
@@ -141,7 +143,10 @@ async function runOne(app, scenario, webBase) {
     }
 
     await sleep(1500);
-    const s1 = procStats(rootPid); res.pages = (await targets(port)).length;
+    const s1 = procStats(rootPid);
+    const endTargets = await targets(port);
+    res.pages = endTargets.length;
+    res.benchPages = endTargets.filter((x) => (x.url || '').startsWith(webBase)).length;
     const SAMPLE_MS = 5000;
     await sleep(SAMPLE_MS);
     const s2 = procStats(rootPid);
@@ -154,9 +159,20 @@ async function runOne(app, scenario, webBase) {
     res.cpuTotalSec = s2.cpuSec;
     res.procList = s2.procs;
 
-    // Graceful close where the app supports the window's X button, then verify the tree is gone.
+    // Graceful close where the app supports the window's X button; Chrome is closed through CDP Browser.close.
     if (app === 'electron' || app === 'proto') ps(PS('close-window.ps1'), ['-RootPid', String(rootPid)], 15000);
-    else { try { await cdpEval((await targets(port))[0], 'window.close()'); } catch (_) {} }
+    else {
+      try {
+        const ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+        await new Promise((resolve) => {
+          let ws; const timer = setTimeout(() => { try { ws && ws.close(); } catch (_) {} resolve(); }, 6000);
+          try { ws = new WebSocket(ver.webSocketDebuggerUrl); } catch (_) { clearTimeout(timer); resolve(); return; }
+          ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+          ws.onmessage = () => { clearTimeout(timer); try { ws.close(); } catch (_) {} resolve(); };
+          ws.onerror = () => { clearTimeout(timer); resolve(); };
+        });
+      } catch (_) {}
+    }
     const dead = await waitFor(() => !isAlive(rootPid), 12000, 200);
     res.gracefulExit = !!dead;
     if (!dead) { killTree(rootPid); await waitFor(() => !isAlive(rootPid), 5000, 150); }
@@ -202,7 +218,7 @@ function agg(rows) {
       for (const app of order) {
         const res = await runOne(app, sc, webBase);
         all.push({ round: r, ...res });
-        console.log(`  r${r} ${sc.padEnd(6)} ${app.padEnd(8)} ` + (res.error ? 'ERROR ' + res.error : `startup=${res.startupMs}ms pages=${res.pagesAtEnd || res.pages} procs=${res.processes} ws=${res.wsMB}MB priv=${res.privMB}MB idleCPU=${res.cpuIdlePct}% gracefulExit=${res.gracefulExit}`));
+        console.log(`  r${r} ${sc.padEnd(6)} ${app.padEnd(8)} ` + (res.error ? 'ERROR ' + res.error : `startup=${res.startupMs}ms pages=${res.benchPages}/${res.pages} procs=${res.processes} ws=${res.wsMB}MB priv=${res.privMB}MB idleCPU=${res.cpuIdlePct}% gracefulExit=${res.gracefulExit}`));
       }
     }
   }
