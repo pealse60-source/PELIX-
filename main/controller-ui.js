@@ -622,6 +622,23 @@ proto._runExtensionCommand = async function (cmd) {
         this.setToast(res.record.loaded ? t('extensions.installedToast', { name: res.record.name }) : t('extensions.installedNotLoadedToast', { name: res.record.name }), res.record.loaded ? 'info' : 'error');
         break;
       }
+      case 'installStore': {
+        // No ID typing: a Chrome Web Store item page already carries the 32-letter id in its address.
+        // The active tab wins; otherwise any open tab counts, so the button also works from Settings.
+        const re = /(?:chromewebstore\.google\.com|chrome\.google\.com\/webstore)\/detail\/(?:[^/?#]+\/)?([a-p]{32})/i;
+        const urls = [this.tabs.active ? String(this.tabs.active.url || '') : '']
+          .concat((Array.isArray(this.tabs.tabs) ? this.tabs.tabs : []).map((x) => String(x.url || '')));
+        const m = urls.map((u) => u.match(re)).find(Boolean);
+        if (m) {
+          this.setToast(t('extensions.installing'));
+          const res = await ext.installFromCws(m[1]);
+          this.setToast(res.record.loaded ? t('extensions.installedToast', { name: res.record.name }) : t('extensions.installedNotLoadedToast', { name: res.record.name }), res.record.loaded ? 'info' : 'error');
+        } else {
+          this.openUrl('https://chromewebstore.google.com/', { newTab: true });
+          this.setToast(t('extensions.storeOpenedHint'));
+        }
+        break;
+      }
       case 'installCws': {
         const cwsId = await this.prompt({ title: t('extensions.installCwsTitle'), label: t('extensions.cwsIdLabel'), placeholder: t('extensions.cwsIdPlaceholder'), maxLength: 40 });
         if (!cwsId) return;

@@ -15,6 +15,40 @@
   function pick(r, list) { return list[Math.floor(r() * list.length) % list.length]; }
   const TAU = Math.PI * 2;
 
+  // ── Tint helpers: recolour the (originally crimson) scenes to any accent hue ──
+  function _hexToRgb(hex) {
+    if (typeof hex !== 'string') return null;
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return null;
+    let h = m[1].toLowerCase();
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16) };
+  }
+  function _rgbToHue(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    if (max === min) return 0;
+    let hue;
+    const d = max - min;
+    if (max === r) hue = ((g - b) / d) % 6;
+    else if (max === g) hue = (b - r) / d + 2;
+    else hue = (r - g) / d + 4;
+    hue *= 60;
+    if (hue < 0) hue += 360;
+    return hue;
+  }
+  function tintHueDeg(tint) {
+    const rgb = _hexToRgb(tint);
+    if (!rgb) return 0;
+    const base = _hexToRgb('#ff2a3d');
+    return _rgbToHue(rgb.r, rgb.g, rgb.b) - _rgbToHue(base.r, base.g, base.b);
+  }
+  function tintFilter(tint) {
+    const deg = tintHueDeg(tint);
+    if (!deg && tint && String(tint).toLowerCase() === '#ff2a3d') return '';
+    return `hue-rotate(${deg.toFixed(1)}deg)`;
+  }
+
   function seedsFor(scene) {
     if (seedsCache.has(scene)) return seedsCache.get(scene);
     const r = makeRng(SEED[scene] || 1);
@@ -283,17 +317,21 @@
   }
 
   /** Draw one live-wallpaper frame. The caller owns ctx transform (CSS pixel space w × h). */
-  function drawScene(ctx, scene, w, h, t) {
+  function drawScene(ctx, scene, w, h, t, tint) {
     if (!(w > 0 && h > 0)) return;
+    const prevFilter = ctx.filter;
+    if (tint) { const f = tintFilter(tint); if (f) ctx.filter = f; }
     if (scene === 'mist') drawMistScene(ctx, w, h, t);
     else if (scene === 'grid') drawGridScene(ctx, w, h, t);
     else if (scene === 'ash') drawAshScene(ctx, w, h, t);
     else drawEclipseScene(ctx, w, h, t);
+    if (tint) ctx.filter = prevFilter || 'none';
   }
 
   /** Small self-contained animated player (gallery previews). Returns a controller. */
   function player(canvas, scene, opts) {
     const o = opts || {};
+    let tint = o.tint || o.color || o.accent || o.hue || '';
     let raf = 0, running = false, t = Number(o.start) || 2.4, last = 0, w = 0, h = 0, dpr = 1, drawn = 0;
     let vis = true;
     let fps = o.fps === 60 ? 60 : 30;
@@ -302,12 +340,16 @@
       if (!r.width || !r.height) return false;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       w = r.width; h = r.height;
+      // Cap the backing store so 4K windows and high-DPI screens do not pay for millions of extra
+      // pixels every frame; visually the gradient scene is unchanged.
+      const MAX_PX = 2.4e6;
+      if (w * h * dpr * dpr > MAX_PX) dpr = Math.max(1, Math.sqrt(MAX_PX / (w * h)));
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       return true;
     }
     function paint() {
       const ctx = canvas.getContext('2d'); if (!ctx || !w) return;
-      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawScene(ctx, scene, w, h, t); ctx.restore();
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawScene(ctx, scene, w, h, t, tint); ctx.restore();
       drawn++;
     }
     function frame(now) {
@@ -324,6 +366,7 @@
       stop() { running = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
       resize() { if (resize()) { if (!running) paint(); } },
       setFps(n) { fps = n === 60 ? 60 : 30; },
+      setTint(v) { tint = v || ''; if (!running) { try { if (w) paint(); } catch (_) {} } },
       setVisible(v) { vis = !!v; if (vis) { if (running && !raf) { last = 0; raf = requestAnimationFrame(frame); } } else { if (raf) { cancelAnimationFrame(raf); raf = 0; } } },
       draw() { if (!w) resize(); paint(); },
       get running() { return running; },
@@ -331,5 +374,5 @@
     };
   }
 
-  window.PGLiveWall = { SCENES, drawScene, player };
+  window.PGLiveWall = { SCENES, drawScene, player, tintFilter, tintHueDeg };
 })();

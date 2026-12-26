@@ -74,7 +74,7 @@ class Tab {
     const profile = this.controller.app.perf ? this.controller.app.perf.activeProfile() : { backgroundThrottling: true };
     const view = new WebContentsView({
       webPreferences: {
-        session: this.controller.session,
+        session: this.controller.sessionForWorkspace ? this.controller.sessionForWorkspace(this.workspaceId) : this.controller.session,
         preload: path.join(PRELOAD_DIR, this._internal ? 'internal-preload.js' : 'page-preload.js'),
         contextIsolation: true,
         nodeIntegration: false,

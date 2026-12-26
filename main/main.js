@@ -61,6 +61,12 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // the process (background tabs stay hidden/throttled inside it); tabs of other sites, profiles and
 // private windows keep their own processes because they live in different storage partitions.
 app.commandLine.appendSwitch('process-per-site');
+// Memory: Chromium keeps a spare renderer ready (~100 MB idle) and caches up to six pages for instant
+// back/forward. Both only trade RAM for latency, so they are off; tabs, history and back still work.
+// A disabled switch coming from the command line (E2E flags) is left alone.
+if (!app.commandLine.hasSwitch('disable-features')) {
+  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,BackForwardCache');
+}
 registerSchemes();
 app.setAppUserModelId(APP_ID);
 

@@ -14,7 +14,24 @@
   const FREE_MAX_SCALE = 3;
   const FREE_MAX_OFFSET = 4000;
   const FREE_MAX_KEYS = 200;
-  const FREE_KEY_RE = /^(top|clock|greet|date|weekday|weather|eye|wordmark|search|music|tile-add|tile:[A-Za-z0-9_-]{1,64})$/;
+  // Group keys move and scale a whole block at once: every start-page tile, and the clock/weather panel.
+  const GROUP_KEYS = ['tiles', 'panel'];
+  const FREE_KEY_RE = /^(top|clock|greet|date|weekday|weather|eye|wordmark|search|music|tile-add|tiles|panel|tile:[A-Za-z0-9_-]{1,64})$/;
+  // Start-page appearance: panel/tile silhouettes, global scale of every tile and of the clock panel,
+  // and the visibility switches for start-page blocks (delete / restore in the free editor).
+  const SHAPES = ['cut', 'round', 'square', 'pill'];
+  const TILE_SIZES = ['s', 'm', 'l'];
+  const TILE_SCALE_MIN = 70;
+  const TILE_SCALE_MAX = 140;
+  const PANEL_SCALE_MIN = 80;
+  const PANEL_SCALE_MAX = 140;
+  const APPEARANCE_KEYS = ['tileShape', 'tileSize', 'panelShape', 'panelSize', 'showAddTile', 'showBanner', 'showSearch', 'showMusic', 'showTop'];
+  const APPEARANCE_PATHS = {
+    tileShape: 'startPage.tileShape', tileSize: 'startPage.tileSize',
+    panelShape: 'startPage.panelShape', panelSize: 'startPage.panelSize',
+    showAddTile: 'startPage.showAddTile', showBanner: 'startPage.showBanner', showSearch: 'startPage.showSearch',
+    showMusic: 'startPage.showMusic', showTop: 'startPage.showTop'
+  };
   const ALL = MAIN.concat(FOOT);
   const ICON = {
     newtab: 'home', history: 'history', bookmarks: 'bookmark', downloads: 'download',
@@ -105,9 +122,47 @@
     return !n.main.includes(id) && !n.foot.includes(id);
   }
 
+  function clampRange(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+  function clampTileScale(v, fallback = 100) { return clampRange(v, TILE_SCALE_MIN, TILE_SCALE_MAX, fallback); }
+  function clampPanelScale(v, fallback = 100) { return clampRange(v, PANEL_SCALE_MIN, PANEL_SCALE_MAX, fallback); }
+  function sanitizeShape(v, fallback = 'cut') { return SHAPES.indexOf(v) >= 0 ? v : fallback; }
+  function nextShape(cur, dir = 1) {
+    const i = SHAPES.indexOf(cur);
+    const base = i >= 0 ? i : 0;
+    const len = SHAPES.length;
+    return SHAPES[(((base + (dir >= 0 ? 1 : -1)) % len) + len) % len];
+  }
+  function nextTileSize(cur, dir = 1) {
+    const i = TILE_SIZES.indexOf(cur);
+    const base = i >= 0 ? i : 1;
+    const len = TILE_SIZES.length;
+    return TILE_SIZES[(((base + (dir >= 0 ? 1 : -1)) % len) + len) % len];
+  }
+  function sanitizeAppearance(raw) {
+    const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    return {
+      tileShape: sanitizeShape(r.tileShape, 'cut'),
+      tileSize: clampTileScale(r.tileSize, 100),
+      panelShape: sanitizeShape(r.panelShape, 'cut'),
+      panelSize: clampPanelScale(r.panelSize, 100),
+      showAddTile: r.showAddTile !== false,
+      showBanner: r.showBanner !== false,
+      showSearch: r.showSearch !== false,
+      showMusic: r.showMusic !== false,
+      showTop: r.showTop !== false
+    };
+  }
+  const DEFAULT_APPEARANCE = sanitizeAppearance({});
+
   window.PGNewtab = {
     MAIN, FOOT, ALL, DEFAULT_MAIN, DEFAULT_FOOT, MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, LAYOUT_VERSION, ICON, LABEL,
-    FREE_MIN_SCALE, FREE_MAX_SCALE, FREE_MAX_OFFSET, FREE_KEY_RE,
+    FREE_MIN_SCALE, FREE_MAX_SCALE, FREE_MAX_OFFSET, FREE_KEY_RE, GROUP_KEYS,
+    SHAPES, TILE_SIZES, TILE_SCALE_MIN, TILE_SCALE_MAX, PANEL_SCALE_MIN, PANEL_SCALE_MAX, APPEARANCE_KEYS, APPEARANCE_PATHS, DEFAULT_APPEARANCE,
+    clampRange, clampTileScale, clampPanelScale, sanitizeShape, nextShape, nextTileSize, sanitizeAppearance,
     clampSize, zoneOf, keyFor, sanitizeList, sanitizeSizes, sanitizeFreeEntry, sanitizeFree, normalize, sizeOf, isHidden
   };
 })();

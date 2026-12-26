@@ -78,6 +78,13 @@
     mut(path, value);
     return true;
   }
+  async function svAppearance(patch) {
+    const r = await call('newtab.appearance', patch || {});
+    if (!r || !r.ok) { toast((r && r.error) || t('toast.actionFailed'), 'error'); return false; }
+    const ap = r.appearance || {};
+    for (const k of Object.keys(ap)) { if (NM.APPEARANCE_KEYS.indexOf(k) >= 0) mut(`startPage.${k}`, ap[k]); }
+    return true;
+  }
   async function refreshState() {
     const r = await call('state.get');
     if (r && r.ok && r.state) { S.state = r.state; PG.state = r.state; updateLine(); scheduleRender(); }
@@ -377,6 +384,7 @@
       { value: 60, label: t('settings.wpFpsValue', { n: 60 }) }
     ], (v) => sv('startPage.wallpaper.fps', Number(v) === 60 ? 60 : 30)));
     card.appendChild(rangeRow(t('settings.wpDim'), t('settings.wpDimDesc'), typeof w.dim === 'number' ? w.dim : 0.42, 0.1, 0.9, 0.02, (v) => sv('startPage.wallpaper.dim', v), (v) => `${Math.round(Number(v) * 100)}%`));
+    card.appendChild(colorRow(t('settings.wpTint'), t('settings.wpTintDesc'), (typeof w.tint === 'string' && w.tint) ? w.tint : ((cur().theme || {}).accent || '#ff2a3d'), (v) => sv('startPage.wallpaper.tint', v)));
     const fx = sp.effects || {};
     card.appendChild(toggleRow(t('settings.fxGlow'), t('settings.fxGlowDesc'), !!fx.glow, (v) => sv('startPage.effects.glow', !!v)));
     card.appendChild(toggleRow(t('settings.fxParticles'), t('settings.fxParticlesDesc'), !!fx.particles, (v) => sv('startPage.effects.particles', !!v)));
@@ -408,7 +416,8 @@
     if (!cvs.length) return;
     for (const cv of cvs) {
       const scene = cv.getAttribute('data-live-scene');
-      S.livePreviews.push({ el: cv, pl: window.PGLiveWall.player(cv, scene, { fps: 30 }) });
+      const tint = (cur().startPage && cur().startPage.wallpaper && cur().startPage.wallpaper.tint) || (cur().theme && cur().theme.accent) || '#ff2a3d';
+      S.livePreviews.push({ el: cv, pl: window.PGLiveWall.player(cv, scene, { fps: 30, tint }) });
     }
     const inView = new Set();
     const sync = () => {
@@ -865,8 +874,24 @@
     const c2 = PU.card({ title: t('settings.startBlocks'), icon: 'grid', desc: t('settings.startBlocksDesc') });
     c2.appendChild(toggleRow(t('settings.showClock'), t('settings.showClockDesc'), sp.showClock !== false, (v) => sv('startPage.showClock', !!v)));
     c2.appendChild(toggleRow(t('settings.showDate'), t('settings.showDateDesc'), sp.showDate !== false, (v) => sv('startPage.showDate', !!v)));
+    c2.appendChild(toggleRow(t('settings.showWeather'), t('settings.showWeatherDesc'), sp.showWeather !== false, (v) => sv('startPage.showWeather', !!v)));
     c2.appendChild(toggleRow(t('settings.showWorkspaces'), t('settings.showWorkspacesDesc'), sp.showWorkspaces !== false, (v) => sv('startPage.showWorkspaces', !!v)));
+    c2.appendChild(toggleRow(t('newtab.blockBanner'), t('settings.showBannerDesc'), sp.showBanner !== false, (v) => sv('startPage.showBanner', !!v)));
+    c2.appendChild(toggleRow(t('newtab.blockSearch'), t('settings.showSearchDesc'), sp.showSearch !== false, (v) => sv('startPage.showSearch', !!v)));
+    c2.appendChild(toggleRow(t('newtab.blockMusic'), t('settings.showMusicDesc'), sp.showMusic !== false, (v) => sv('startPage.showMusic', !!v)));
+    c2.appendChild(toggleRow(t('newtab.blockTop'), t('settings.showTopDesc'), sp.showTop !== false, (v) => sv('startPage.showTop', !!v)));
+    c2.appendChild(toggleRow(t('newtab.blockAddTile'), t('settings.showAddTileDesc'), sp.showAddTile !== false, (v) => sv('startPage.showAddTile', !!v)));
+    const ap = NM.sanitizeAppearance({ tileShape: sp.tileShape, tileSize: sp.tileSize, panelShape: sp.panelShape, panelSize: sp.panelSize, showAddTile: sp.showAddTile, showBanner: sp.showBanner, showSearch: sp.showSearch, showMusic: sp.showMusic, showTop: sp.showTop });
+    const shapeOpts = NM.SHAPES.map((sh) => ({ value: sh, label: t(`newtab.shape${sh.charAt(0).toUpperCase()}${sh.slice(1)}`) }));
+    c2.appendChild(h('div', { class: 'note mt8', html: `<b>${esc(t('settings.startAppearance'))}</b> · ${esc(t('settings.startAppearanceDesc'))}` }));
+    c2.appendChild(selectRow(t('settings.tileShape'), t('settings.tileShapeDesc'), ap.tileShape, shapeOpts, (v) => svAppearance({ tileShape: v })));
+    c2.appendChild(rangeRow(t('settings.tileSize'), t('settings.tileSizeDesc'), ap.tileSize, NM.TILE_SCALE_MIN, NM.TILE_SCALE_MAX, 5, (v) => svAppearance({ tileSize: v }), (v) => t('settings.tileSizeValue', { n: Math.round(Number(v)) })));
+    c2.appendChild(selectRow(t('settings.panelShape'), t('settings.panelShapeDesc'), ap.panelShape, shapeOpts, (v) => svAppearance({ panelShape: v })));
+    c2.appendChild(rangeRow(t('settings.panelSize'), t('settings.panelSizeDesc'), ap.panelSize, NM.PANEL_SCALE_MIN, NM.PANEL_SCALE_MAX, 5, (v) => svAppearance({ panelSize: v }), (v) => t('settings.tileSizeValue', { n: Math.round(Number(v)) })));
     c2.appendChild(rangeRow(t('settings.columns'), t('settings.columnsDesc'), Number(sp.columns) || 6, 3, 8, 1, (v) => sv('startPage.columns', v), (v) => t('settings.columnsValue', { n: Math.round(v) })));
+    c2.appendChild(h('div', { class: 'row mt8' }, btn(t('settings.resetAppearance'), 'sm', async () => {
+      if (await svAppearance({ reset: true })) { toast(t('settings.resetAppearanceDone')); requestRender(false); }
+    }, 'refresh')));
     c2.appendChild(h('div', { class: 'note', text: t('settings.tilesHint') }));
     if (sp.tiles && sp.tiles.length) c2.appendChild(h('div', { class: 'row mt8' }, btn(t('settings.resetTiles'), 'sm', async () => {
       const ok = await PG.confirmDialog({ title: t('settings.resetTiles'), message: t('settings.resetTilesConfirm'), confirmLabel: t('settings.resetTiles'), danger: true });
@@ -1398,6 +1423,7 @@
     const acts = h('div', { class: 'setting-actions mt8' },
       btn(t('extensions.installFolder'), '', () => extCmd({ action: 'installFolder' }), 'folder'),
       btn(t('extensions.installCrx'), '', () => extCmd({ action: 'installCrx' }), 'upload'),
+      btn(t('extensions.installStore'), '', () => extCmd({ action: 'installStore' }), 'puzzle'),
       btn(t('extensions.installCws'), '', () => extCmd({ action: 'installCws' }), 'globe'),
       btn(t('extensions.updateAll'), '', () => extCmd({ action: 'updateAll' }), 'refresh')
     );

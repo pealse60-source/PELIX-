@@ -6,6 +6,7 @@ const { FilterListManager, HostBlocklist } = require('./adblock/lists');
 const { NetworkController } = require('./network');
 const { DownloadManager } = require('./downloads');
 const { ExtensionManager } = require('./extensions');
+const { attachProtocols } = require('./protocols');
 const { PasswordVault } = require('./passwords');
 const { MusicService } = require('./music');
 const { SessionStore } = require('./session-store');
@@ -21,6 +22,11 @@ class AppProfileContext extends ProfileContext {
 
     this.filters = new FilterListManager(path.join(this.dir, 'filters'));
     this.blocklist = new HostBlocklist(path.join(this.dir, 'blocklist.json'));
+
+    // Every workspace keeps its own site data: cookies, logins, cache and storage live in a
+    // separate Chromium partition, so two workspaces never share an account on the same site.
+    this.workspaceSessions = new Map();
+    this.workspaceNetworks = new Map();
 
     this.network = new NetworkController(this, this.session, { isPrivate: false });
     this.downloads = new DownloadManager(this);
@@ -43,6 +49,51 @@ class AppProfileContext extends ProfileContext {
   }
 
   _bump() { if (this.app && this.app.windows) this.app.windows.broadcastState(); }
+
+  /**
+   * Session for a workspace. The default workspace keeps the original profile partition so
+   * existing logins survive; every other workspace gets `persist:profile-<id>-ws-<wsId>`.
+   */
+  sessionForWorkspace(wsId) {
+    const id = String(wsId || 'default');
+    if (!id || id === 'default') return this.session;
+    const cached = this.workspaceSessions.get(id);
+    if (cached) return cached;
+    const { session } = require('electron');
+    const ses = session.fromPartition(`persist:profile-${this.id}-ws-${id}`);
+    try { attachProtocols(ses, { getCtx: () => this }); } catch (err) { log().warn('workspace protocol attach failed', err.message); }
+    try {
+      const net = new NetworkController(this, ses, { isPrivate: false });
+      net.on('blocked', () => this._bump());
+      net.on('policy-changed', () => this.applyNetworkPolicyToTabs());
+      this.workspaceNetworks.set(id, net);
+    } catch (err) { log().warn('workspace network setup failed', err.message); }
+    try { this.downloads.attachSession(ses); } catch (err) { log().warn('workspace downloads attach failed', err.message); }
+    this.workspaceSessions.set(id, ses);
+    try {
+      for (const record of this.extensions.installed) {
+        if (record.enabled) this.extensions.loadIntoSession(record, ses);
+      }
+    } catch (err) { log().warn('workspace extensions load failed', err.message); }
+    return ses;
+  }
+
+  /** Drop a deleted workspace's partition: logins, cookies and cache go with it. */
+  async disposeWorkspaceSession(wsId) {
+    const id = String(wsId || '');
+    if (!id || id === 'default') return;
+    const ses = this.workspaceSessions.get(id);
+    this.workspaceSessions.delete(id);
+    this.workspaceNetworks.delete(id);
+    if (ses) {
+      try { await ses.clearStorageData(); } catch (_) {}
+      try { await ses.clearCache(); } catch (_) {}
+    }
+    const dir = path.join(this.app ? this.app.userDataDir : this.userDataDir, 'Partitions', `profile-${this.id}-ws-${id}`);
+    setTimeout(() => {
+      try { require('fs').rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 }); } catch (_) {}
+    }, 500).unref?.();
+  }
 
   _wireEvents() {
     for (const evt of ['stats-changed', 'bookmarks-changed', 'history-changed']) this.on(evt, () => this._bump());

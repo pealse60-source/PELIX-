@@ -47,6 +47,14 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-cut { position: relative; isolation: isolate; background: transparent; border: 0; --cut: 13px; --edge-a: rgba(255, 104, 118, .95); --edge-b: rgba(255, 42, 61, .56); --fill-a: rgba(23, 7, 12, .84); --fill-b: rgba(7, 2, 5, .9); filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .46)) drop-shadow(0 0 10px rgba(255, 42, 61, .16)); }
 .nt-cut::before { content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none; background: linear-gradient(150deg, var(--edge-a), var(--edge-b) 26%, rgba(255, 42, 61, .26) 60%, var(--edge-a)); clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
 .nt-cut::after { content: ''; position: absolute; inset: 1.2px; z-index: -1; pointer-events: none; background: linear-gradient(180deg, var(--fill-a), var(--fill-b)); clip-path: polygon(calc(var(--cut) - .6px) 0, calc(100% - var(--cut) + .6px) 0, 100% calc(var(--cut) - .6px), 100% calc(100% - var(--cut) + .6px), calc(100% - var(--cut) + .6px) 100%, calc(var(--cut) - .6px) 100%, 0 calc(100% - var(--cut) + .6px), 0 calc(var(--cut) - .6px)); }
+/* Alternative start-page silhouettes (Start-page appearance: tiles & clock panel). The same two gradient
+   layers are used, only the clipping changes: round = soft corners, square = sharp, pill = stadium. */
+.nt-cut.shape-round, .nt-cut.shape-square, .nt-cut.shape-pill { --rad: 16px; }
+.nt-cut.shape-square { --rad: 2px; }
+.nt-cut.shape-pill { --rad: 999px; }
+.nt-cut.shape-round::before, .nt-cut.shape-square::before, .nt-cut.shape-pill::before { clip-path: none; border-radius: var(--rad); }
+.nt-cut.shape-round::after, .nt-cut.shape-square::after, .nt-cut.shape-pill::after { clip-path: none; border-radius: calc(var(--rad) - 1.2px); }
+.nt-top[hidden], .nt-search-wrap[hidden], .nt-music[hidden], .nt-head[hidden] { display: none !important; }
 
 .nt-shell { position: relative; z-index: 5; display: flex; width: 100%; height: 100%; min-height: 0; }
 
@@ -73,7 +81,7 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-menu-item:hover { background: rgba(255, 42, 61, .18); }
 
 /* Left rail edit mode: edit bar, draggable items, hide/resize handles */
-.nt-editbar { position: relative; z-index: 30; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 8px 18px 0 14px; padding: 6px 10px; border-radius: 12px; border: 1px solid rgba(255, 80, 98, .34); background: rgba(14, 5, 9, .9); box-shadow: 0 12px 30px rgba(0, 0, 0, .45), 0 0 18px rgba(255, 42, 61, .16); font-size: 11.5px; color: rgba(255, 224, 228, .86); flex: 0 0 auto; }
+.nt-editbar { position: relative; z-index: 30; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 8px 18px 0 14px; padding: 6px 10px; border-radius: 12px; border: 1px solid rgba(255, 80, 98, .34); background: rgba(14, 5, 9, .9); box-shadow: 0 12px 30px rgba(0, 0, 0, .45), 0 0 18px rgba(255, 42, 61, .16); font-size: 11.5px; color: rgba(255, 224, 228, .86); flex: 0 0 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
 .nt-editbar[hidden] { display: none; }
 .nt-editbar .nte-title { display: inline-flex; align-items: center; gap: 6px; color: #fff; }
 .nt-editbar .nte-title svg { color: var(--accent2); }
@@ -87,6 +95,7 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-editbar .nte-selinfo { color: #fff; font-weight: 600; }
 .nt-editbar .nte-hidden-label { color: rgba(255, 205, 212, .6); }
 .nt-editbar .nte-sep { width: 1px; height: 16px; background: rgba(255, 90, 106, .25); }
+.nt-editbar .nte-val { min-width: 34px; text-align: center; color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nt-editing .nt-nav-item { cursor: grab; user-select: none; }
 .nt-editing .nt-nav-item:active { cursor: grabbing; }
 
@@ -98,6 +107,8 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-free-hud .nte-selinfo { color: #fff; font-weight: 600; }
 .nt-free-hud .nte-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 7px; border: 1px solid rgba(255, 80, 98, .28); background: rgba(255, 42, 61, .08); color: rgba(255, 224, 228, .86); cursor: pointer; font-size: 11.5px; white-space: nowrap; font-family: inherit; }
 .nt-free-hud .nte-btn:hover { background: rgba(255, 42, 61, .24); border-color: rgba(255, 100, 116, .55); color: #fff; }
+.nt-free-hud .nte-btn.danger { color: #ffb3ba; border-color: rgba(255, 80, 98, .45); }
+.nt-free-hud .nte-btn.danger:hover { background: var(--err, #e5484d); border-color: transparent; color: #fff; }
 .nt-free-box { position: absolute; box-sizing: border-box; border: 1.5px dashed rgba(255, 110, 128, .82); border-radius: 10px; background: rgba(255, 42, 61, .07); pointer-events: auto; cursor: grab; user-select: none; touch-action: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .3); transition: border-color .12s, background .12s, box-shadow .12s; }
 .nt-free-box:hover, .nt-free-box.sel { border-color: #ff8797; background: rgba(255, 42, 61, .15); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 0 18px rgba(255, 42, 61, .38); }
 .nt-free-box.dragging { cursor: grabbing; border-style: solid; background: rgba(255, 42, 61, .2); }
@@ -105,6 +116,16 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-free-box:hover .nt-free-tag, .nt-free-box.sel .nt-free-tag, .nt-free-box.dragging .nt-free-tag { opacity: 1; }
 .nt-free-resize { position: absolute; right: -7px; bottom: -7px; width: 15px; height: 15px; padding: 0; border-radius: 4px; border: 1.5px solid #fff; background: linear-gradient(135deg, #ff5266, #b81028); cursor: nwse-resize; pointer-events: auto; touch-action: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .55), 0 0 8px rgba(255, 42, 61, .6); }
 .nt-free-resize:hover { filter: brightness(1.18); }
+/* Group handles (all tiles, clock panel): the frame is transparent to the mouse so single objects
+   inside stay selectable; only the label and the corner handle are draggable. */
+.nt-free-box.is-group { pointer-events: none; cursor: default; border-style: solid; border-color: rgba(255, 110, 128, .45); background: transparent; }
+.nt-free-box.is-group:hover, .nt-free-box.is-group.sel { background: transparent; border-color: rgba(255, 135, 151, .85); }
+.nt-free-group-bar { position: absolute; left: -1.5px; right: -1.5px; top: -24px; height: 23px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px 8px 2px 2px; background: rgba(20, 6, 10, .96); border: 1px solid rgba(255, 96, 112, .55); color: #ffe3e7; font: inherit; font-size: 10.5px; font-weight: 600; line-height: 15px; white-space: nowrap; overflow: hidden; box-shadow: 0 3px 10px rgba(0, 0, 0, .45); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.nt-free-box.is-group.sel .nt-free-group-bar { border-color: #ff8797; box-shadow: 0 0 12px rgba(255, 42, 61, .4); }
+.nt-free-box.is-group.dragging .nt-free-group-bar { cursor: grabbing; }
+.nt-free-grip { width: 9px; height: 12px; flex: none; background-image: radial-gradient(circle, rgba(255, 214, 220, .92) 1px, transparent 1.2px); background-size: 5px 5px; opacity: .85; }
+.nt-free-group-name { overflow: hidden; text-overflow: ellipsis; }
+.nt-free-box.is-group .nt-free-resize { pointer-events: auto; }
 .nt-editing .nt-cols { pointer-events: none; }
 .nt-editing .nt-top { pointer-events: none; }
 .nt-editing .nt-left { overflow: visible; }
@@ -142,47 +163,60 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-center { flex: 0 0 auto; width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 
 /* Clock + date + weather panel */
-.nt-head { display: flex; align-items: stretch; align-self: flex-start; max-width: 100%; min-height: 84px; --cut: 13px; --fill-a: rgba(24, 6, 11, .84); --fill-b: rgba(8, 2, 5, .88); }
-.nt-hero-left { display: flex; align-items: center; gap: 14px; padding: 10px 20px; min-width: 0; }
-.nt-clock { font-size: clamp(38px, 3.4vw, 50px); font-weight: 600; letter-spacing: -.02em; line-height: .95; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(255, 42, 61, .45), 0 3px 14px rgba(0, 0, 0, .6); }
+.nt-head { display: flex; align-items: stretch; align-self: flex-start; max-width: 100%; min-height: calc(84px * var(--panel-scale, 1)); --cut: 13px; --fill-a: rgba(24, 6, 11, .84); --fill-b: rgba(8, 2, 5, .88); --panel-scale: 1; }
+/* Pill/small panel shapes keep the weather segment tucked inside the rounded edge. */
+.nt-head.shape-pill { border-radius: 999px; }
+.nt-head.shape-pill .nt-weather { border-radius: 0 999px 999px 0; }
+.nt-head.shape-round { border-radius: 16px; overflow: hidden; }
+/* Panel size is a real layout scale (--panel-scale 0.8..1.4) so surrounding widgets reflow naturally. */
+.nt-hero-left { display: flex; align-items: center; gap: calc(14px * var(--panel-scale, 1)); padding: calc(10px * var(--panel-scale, 1)) calc(20px * var(--panel-scale, 1)); min-width: 0; }
+.nt-clock { font-size: calc(clamp(38px, 3.4vw, 50px) * var(--panel-scale, 1)); font-weight: 600; letter-spacing: -.02em; line-height: .95; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 0 24px rgba(255, 42, 61, .45), 0 3px 14px rgba(0, 0, 0, .6); }
 .nt-clock[hidden], .nt-date[hidden], .nt-weekday[hidden], .nt-greet[hidden] { display: none; }
-.nt-hero-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 14px; border-left: 1px solid rgba(255, 70, 90, .3); }
-.nt-greet { font-size: 9.5px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--accent2); white-space: nowrap; }
-.nt-date { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .94); white-space: nowrap; }
-.nt-weekday { font-size: 12px; color: rgba(255, 255, 255, .62); white-space: nowrap; }
-.nt-weather { display: inline-flex; align-items: center; gap: 10px; padding: 10px 20px; margin: 0; border: 0; border-left: 1px solid rgba(255, 70, 90, .3); background: transparent; color: #fff; font: inherit; cursor: pointer; text-align: left; transition: background .15s; }
+.nt-hero-meta { display: flex; flex-direction: column; gap: calc(2px * var(--panel-scale, 1)); min-width: 0; padding-left: calc(14px * var(--panel-scale, 1)); border-left: 1px solid rgba(255, 70, 90, .3); }
+.nt-greet { font-size: calc(9.5px * var(--panel-scale, 1)); font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--accent2); white-space: nowrap; }
+.nt-date { font-size: calc(13px * var(--panel-scale, 1)); font-weight: 600; color: rgba(255, 255, 255, .94); white-space: nowrap; }
+.nt-weekday { font-size: calc(12px * var(--panel-scale, 1)); color: rgba(255, 255, 255, .62); white-space: nowrap; }
+.nt-weather { display: inline-flex; align-items: center; gap: calc(10px * var(--panel-scale, 1)); padding: calc(10px * var(--panel-scale, 1)) calc(20px * var(--panel-scale, 1)); margin: 0; border: 0; border-left: 1px solid rgba(255, 70, 90, .3); background: transparent; color: #fff; font: inherit; cursor: pointer; text-align: left; transition: background .15s; }
 .nt-weather[hidden] { display: none; }
 .nt-weather:hover { background: rgba(255, 42, 61, .12); }
 .nt-weather > .ic { color: #eef3ff; display: grid; place-items: center; filter: drop-shadow(0 0 12px rgba(190, 210, 255, .45)); }
-.nt-weather > .ic svg { width: 38px; height: 38px; }
-.nt-weather .wt { font-size: 26px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.nt-weather .wcol { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.nt-weather .wx { font-size: 12.5px; font-weight: 600; color: #fff; white-space: nowrap; }
-.nt-weather .wc { font-size: 12px; color: rgba(255, 255, 255, .64); white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.nt-weather > .ic svg { width: calc(38px * var(--panel-scale, 1)); height: calc(38px * var(--panel-scale, 1)); }
+.nt-weather .wt { font-size: calc(26px * var(--panel-scale, 1)); font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nt-weather .wcol { display: flex; flex-direction: column; gap: calc(2px * var(--panel-scale, 1)); min-width: 0; }
+.nt-weather .wx { font-size: calc(12.5px * var(--panel-scale, 1)); font-weight: 600; color: #fff; white-space: nowrap; }
+.nt-weather .wc { font-size: calc(12px * var(--panel-scale, 1)); color: rgba(255, 255, 255, .64); white-space: nowrap; max-width: calc(150px * var(--panel-scale, 1)); overflow: hidden; text-overflow: ellipsis; }
 
-/* Centered brand hero: crimson eclipse (small dark occulting disc, bright corona, drifting rings) + shared vector PELIX wordmark */
-.nt-banner { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px 2px; min-height: clamp(190px, 17vw, 242px); --eye: clamp(102px, 10vw, 146px); }
-.nt-banner-art { position: relative; display: grid; place-items: center; width: 100%; height: calc(var(--eye) + 6px); }
-/* The eclipse box is 1.6 × the base size so rays, rings and orbit fit with no layout overflow. */
-.nt-eclipse { position: relative; width: calc(var(--eye) * 1.6); height: calc(var(--eye) * 1.6); margin: calc(var(--eye) * -0.3) 0; display: grid; place-items: center; --ex: 0; --ey: 0; z-index: 1; animation: ntEyeIn .72s cubic-bezier(.2, .85, .25, 1.12) both; }
-/* Thin crimson corona hugging the small disc (reads as a solar eclipse, not a pupil). */
-.nt-eclipse::before { content: ''; position: absolute; inset: 8%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, transparent 23%, rgba(255, 206, 212, 0) 24%, rgba(255, 120, 136, .62) 26%, rgba(255, 58, 82, .36) 36%, rgba(255, 42, 61, .13) 58%, transparent 88%); filter: blur(.5px); }
-.nt-ecl-rays { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: .42; background: repeating-conic-gradient(from 0deg, rgba(255, 80, 100, .36) 0deg 1deg, transparent 1deg 13deg); -webkit-mask-image: radial-gradient(closest-side, transparent 20%, #000 25%, transparent 66%); mask-image: radial-gradient(closest-side, transparent 20%, #000 25%, transparent 66%); translate: calc(var(--ex) * -4px) calc(var(--ey) * -3px); animation: ntSpin 140s linear infinite; }
-.nt-ecl-ring { position: absolute; border-radius: 50%; pointer-events: none; }
-.nt-ecl-ring.r1 { inset: 20%; border: 1px dashed rgba(255, 106, 122, .3); translate: calc(var(--ex) * -5px) calc(var(--ey) * -4px); animation: ntSpin 34s linear infinite; }
-.nt-ecl-ring.r2 { inset: 33.2%; border: 1.4px solid transparent; border-top-color: rgba(255, 128, 142, .92); border-right-color: rgba(255, 42, 61, .3); filter: drop-shadow(0 0 5px rgba(255, 42, 61, .7)); translate: calc(var(--ex) * 4px) calc(var(--ey) * 3px); animation: ntSpin 5.2s linear infinite; }
-.nt-ecl-orbit { position: absolute; inset: 26.2%; pointer-events: none; translate: calc(var(--ex) * 6px) calc(var(--ey) * 4px); animation: ntSpin 9s linear infinite; }
-.nt-ecl-orbit i { position: absolute; top: -2.5px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #ff9aa5; box-shadow: 0 0 9px 2px rgba(255, 42, 61, .9); display: block; }
-/* Dark occulting disc: small near-black centre with a crisp rim, no glowing orb. */
-.nt-ecl-disc { position: relative; z-index: 1; width: 21.5%; height: 21.5%; border-radius: 50%; translate: calc(var(--ex) * 2px) calc(var(--ey) * 2px);
-  background: radial-gradient(circle at 44% 38%, #0a0407 0%, #060204 52%, #150509 86%, #2a0910 100%);
-  box-shadow: 0 0 0 1.3px rgba(255, 170, 180, .94), 0 0 10px 1.5px rgba(255, 50, 70, .84), 0 0 30px 8px rgba(255, 42, 61, .3), inset 0 0 10px rgba(0, 0, 0, .9);
-  animation: ntEclipsePulse 4.8s ease-in-out infinite; }
-@keyframes ntEclipsePulse {
-  0%, 100% { box-shadow: 0 0 0 1.3px rgba(255, 160, 170, .86), 0 0 9px 1.5px rgba(255, 48, 68, .72), 0 0 28px 7px rgba(255, 42, 61, .26), inset 0 0 10px rgba(0, 0, 0, .9); }
-  50% { box-shadow: 0 0 0 1.5px rgba(255, 190, 198, .96), 0 0 14px 2.5px rgba(255, 56, 76, .9), 0 0 38px 10px rgba(255, 42, 61, .36), inset 0 0 10px rgba(0, 0, 0, .9); }
-}
-.nt-banner-txt { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: -2px; max-width: 100%; }
+/* Centered brand hero: the living PELIX eye (official logo face + rings, iris, glint, cursor gaze) + vector wordmark */
+.nt-banner { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px 2px; min-height: clamp(196px, 18vw, 256px); --eye: clamp(112px, 11vw, 164px); }
+.nt-banner[hidden] { display: none !important; }
+.nt-banner-art { position: relative; display: grid; place-items: center; width: 100%; height: calc(var(--eye) + 10px); }
+.nt-banner-halo { position: absolute; left: 50%; top: 50%; width: clamp(260px, 26vw, 380px); height: clamp(128px, 12.8vw, 188px); transform: translate(-50%, -48%); border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, rgba(255, 62, 82, .5), rgba(255, 30, 50, .18) 55%, transparent 78%); filter: blur(8px); }
+/* The eye box is 1.96 × the base size so rays, rings and orbits fit inside it with no layout overflow;
+   the logo face itself (--eye square) is centered inside by the grid. */
+.nt-eye { position: relative; width: calc(var(--eye) * 1.96); height: calc(var(--eye) * 1.96); margin: calc(var(--eye) * -0.48) 0; display: grid; place-items: center; --ex: 0; --ey: 0; --ix: 0; --iy: 0; --look: 0; z-index: 1; animation: ntEyeIn .72s cubic-bezier(.2, .85, .25, 1.12) both; }
+.nt-eye-halo { position: absolute; inset: 2%; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, rgba(255, 64, 86, .58), rgba(255, 30, 50, .2) 56%, transparent 78%); filter: blur(7px); transition: opacity .3s ease; }
+.nt-eye-rays { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: .5; background: repeating-conic-gradient(from 0deg, rgba(255, 72, 94, .3) 0deg 2deg, transparent 2deg 15deg); -webkit-mask-image: radial-gradient(closest-side, transparent 48%, #000 60%, transparent 86%); mask-image: radial-gradient(closest-side, transparent 48%, #000 60%, transparent 86%); translate: calc(var(--ex) * -3px) calc(var(--ey) * -2px); animation: ntSpin 34s linear infinite; }
+.nt-eye-ring { position: absolute; border-radius: 50%; pointer-events: none; }
+.nt-eye-ring.r1 { inset: 18.4%; border: 1px dashed rgba(255, 106, 122, .42); translate: calc(var(--ex) * -5px) calc(var(--ey) * -4px); animation: ntSpin 24s linear infinite; }
+.nt-eye-ring.r2 { inset: 22%; border: 1.6px solid transparent; border-top-color: rgba(255, 104, 122, .95); border-right-color: rgba(255, 42, 61, .34); filter: drop-shadow(0 0 6px rgba(255, 42, 61, .82)); translate: calc(var(--ex) * 4px) calc(var(--ey) * 3px); animation: ntSpin 3.8s linear infinite; }
+.nt-eye-orbit { position: absolute; inset: 20.4%; pointer-events: none; translate: calc(var(--ex) * 6px) calc(var(--ey) * 4px); animation: ntSpin 6.6s linear infinite; }
+.nt-eye-orbit i { position: absolute; top: -3px; left: 50%; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #ff8a97; box-shadow: 0 0 12px 3px rgba(255, 42, 61, .95); display: block; }
+.nt-eye-orbit.o2 { inset: 25.5%; animation: ntSpin 10.4s linear infinite reverse; animation-delay: -3.2s; }
+.nt-eye-orbit.o2 i { top: auto; bottom: -2px; width: 5px; height: 5px; margin-left: -2.5px; background: #ffe1e5; }
+/* Outer tilt lags a little behind the gaze; iris and glint (--ix/--iy) dart ahead like a real look. */
+.nt-eye-tilt { position: relative; display: block; width: var(--eye); height: var(--eye); translate: calc(var(--ex) * 5px) calc(var(--ey) * 4px); rotate: calc(var(--ey) * 4.5deg); transition: rotate .2s ease; }
+.nt-eye-blink { position: absolute; inset: 0; display: block; transform-origin: 50% 48.5%; animation: ntBlink 7.2s ease-in-out 2.6s infinite; }
+.nt-banner-logo { position: relative; height: clamp(92px, 8.6vw, 132px); width: auto; max-width: 240px; object-fit: contain; filter: drop-shadow(0 0 18px rgba(255, 42, 61, .75)) drop-shadow(0 0 42px rgba(255, 42, 61, .35)) brightness(1.12) saturate(1.15); animation: ntLogoPulse 5s ease-in-out infinite; }
+.nt-banner-logo.nt-eye-face { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; filter: drop-shadow(0 0 18px rgba(255, 42, 61, .78)) drop-shadow(0 0 46px rgba(255, 42, 61, .4)) brightness(1.14) saturate(1.16); animation: ntLogoPulse 5s ease-in-out infinite; }
+.nt-eye-iris { position: absolute; left: 50%; top: 48.5%; width: 31%; height: 31%; margin: -15.5% 0 0 -15.5%; border-radius: 50%; display: grid; place-items: center; pointer-events: none; background: radial-gradient(circle at 42% 38%, rgba(150, 20, 38, .5) 0 26%, rgba(120, 10, 26, .34) 56%, transparent 76%); box-shadow: 0 0 18px 4px rgba(255, 42, 61, .3), inset 0 0 12px rgba(255, 60, 82, .32); translate: calc(var(--ix) * 8px) calc(var(--iy) * 6px); scale: calc(1 + var(--look) * .08); animation: ntIris 2.4s ease-in-out infinite; }
+.nt-eye-pupil { display: block; width: 70%; height: 70%; border-radius: 50%; background: radial-gradient(circle at 36% 34%, #fff 0 10%, #ffd9dd 24%, #ff4055 58%, #860918 86%); box-shadow: 0 0 14px 3px rgba(255, 42, 61, .85), inset 0 0 6px rgba(0, 0, 0, .5); scale: calc(1 + var(--look) * .18); animation: ntPupil 1.9s ease-in-out infinite; }
+.nt-eye-glint { position: absolute; left: 45.6%; top: 42.6%; width: 4.4%; height: 4.4%; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 2px rgba(255, 255, 255, .85); pointer-events: none; translate: calc(var(--ix) * 9px) calc(var(--iy) * 7px); animation: ntGlint 3.2s ease-in-out infinite; }
+/* Cursor right on the eye: it "looks back" and dilates. */
+.nt-eye:hover .nt-eye-halo { opacity: 1; }
+.nt-eye:hover .nt-eye-iris { box-shadow: 0 0 26px 7px rgba(255, 42, 61, .72), inset 0 0 14px rgba(255, 96, 112, .7); }
+.nt-eye:hover .nt-eye-pupil { scale: calc(1.16 + var(--look) * .18); }
+.nt-eye:hover .nt-eye-ring.r1 { border-color: rgba(255, 146, 160, .7); }
+.nt-banner-txt { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: -8px; max-width: 100%; }
 .nt-banner-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .nt-wordmark { width: clamp(236px, 21vw, 322px); aspect-ratio: 464 / 100; filter: drop-shadow(0 4px 18px rgba(255, 42, 61, .34)); }
 .nt-wordmark .pelix-word { width: 100%; height: 100%; }
@@ -214,27 +248,32 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-engopt .ic { color: var(--accent2); display: grid; place-items: center; }
 
 /* Site tiles */
-.nt-tiles { display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 11px; width: 100%; }
-.nt-tile { --cut: 12px; --edge-a: rgba(255, 100, 114, .92); --edge-b: rgba(255, 42, 61, .42); --fill-a: rgba(22, 6, 11, .8); --fill-b: rgba(6, 2, 4, .88); position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 11px 6px 9px; min-height: 92px; border: 0; border-radius: 0; background: transparent; color: #fff; cursor: pointer; font: inherit; min-width: 0; text-decoration: none; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .46)) drop-shadow(0 0 6px rgba(255, 42, 61, .16)); transition: transform .16s ease, filter .16s ease; }
+.nt-tiles { --ts: 1; display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: calc(11px * var(--ts, 1)); width: 100%; }
+.nt-tile { --sz: 1; --cut: 12px; --edge-a: rgba(255, 100, 114, .92); --edge-b: rgba(255, 42, 61, .42); --fill-a: rgba(22, 6, 11, .8); --fill-b: rgba(6, 2, 4, .88); position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(7px * var(--ts, 1) * var(--sz)); padding: calc(11px * var(--ts, 1) * var(--sz)) 6px calc(9px * var(--ts, 1) * var(--sz)); min-height: calc(92px * var(--ts, 1) * var(--sz)); border: 0; border-radius: 0; background: transparent; color: #fff; cursor: pointer; font: inherit; min-width: 0; text-decoration: none; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .46)) drop-shadow(0 0 6px rgba(255, 42, 61, .16)); transition: transform .16s ease, filter .16s ease; }
 .nt-tile::before { content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none; background: linear-gradient(155deg, var(--edge-a), var(--edge-b) 28%, rgba(140, 16, 32, .5) 64%, var(--edge-a)); clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
 .nt-tile::after { content: ''; position: absolute; inset: 1.2px; z-index: -1; pointer-events: none; background: radial-gradient(120% 100% at 50% 0%, rgba(90, 18, 30, .5), transparent 62%), linear-gradient(180deg, var(--fill-a), var(--fill-b)); clip-path: polygon(calc(var(--cut) - .6px) 0, calc(100% - var(--cut) + .6px) 0, 100% calc(var(--cut) - .6px), 100% calc(100% - var(--cut) + .6px), calc(100% - var(--cut) + .6px) 100%, calc(var(--cut) - .6px) 100%, 0 calc(100% - var(--cut) + .6px), 0 calc(var(--cut) - .6px)); }
 .nt-tile > * { position: relative; z-index: 1; }
 .nt-tile:hover { transform: translateY(-2px); filter: drop-shadow(0 12px 22px rgba(0, 0, 0, .5)) drop-shadow(0 0 14px rgba(255, 42, 61, .62)); }
 .nt-tile.drag-over { filter: drop-shadow(0 0 16px rgba(255, 42, 61, .95)); }
 .nt-tile.dragging { opacity: .45; }
-.nt-tile.size-l { grid-column: span 2; }
-.nt-tile-ic { width: 42px; height: 42px; display: grid; place-items: center; flex: 0 0 auto; font-weight: 800; font-size: 21px; line-height: 1; color: #fff; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45)); }
-.nt-tile-ic svg { width: 42px; height: 42px; display: block; }
-.nt-tile-ic.nt-ti-letter { width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(145deg, #ff3a4e, #9c1024); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 6px 14px rgba(0, 0, 0, .4); font-size: 19px; }
-.nt-tile-t { font-size: 12.5px; font-weight: 500; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, .94); text-shadow: 0 1px 5px rgba(0, 0, 0, .7); }
+/* Per-tile size steps (s / m / l) multiply the global --ts scale; l spans two grid columns. */
+.nt-tile.size-s { --sz: .82; }
+.nt-tile.size-m { --sz: 1; }
+.nt-tile.size-l { --sz: 1.1; grid-column: span 2; }
+.nt-tile.size-s .nt-tile-t { font-size: calc(11.5px * var(--ts, 1)); }
+.nt-tile.size-l .nt-tile-t { font-size: calc(13px * var(--ts, 1)); }
+.nt-tile-ic { width: calc(42px * var(--ts, 1) * var(--sz, 1)); height: calc(42px * var(--ts, 1) * var(--sz, 1)); display: grid; place-items: center; flex: 0 0 auto; font-weight: 800; font-size: calc(21px * var(--ts, 1) * var(--sz, 1)); line-height: 1; color: #fff; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45)); }
+.nt-tile-ic svg { width: calc(42px * var(--ts, 1) * var(--sz, 1)); height: calc(42px * var(--ts, 1) * var(--sz, 1)); display: block; }
+.nt-tile-ic.nt-ti-letter { width: calc(40px * var(--ts, 1) * var(--sz, 1)); height: calc(40px * var(--ts, 1) * var(--sz, 1)); border-radius: 11px; background: linear-gradient(145deg, #ff3a4e, #9c1024); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 6px 14px rgba(0, 0, 0, .4); font-size: calc(19px * var(--ts, 1) * var(--sz, 1)); }
+.nt-tile-t { font-size: calc(12.5px * var(--ts, 1)); font-weight: 500; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, .94); text-shadow: 0 1px 5px rgba(0, 0, 0, .7); }
 .nt-tile-ops { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
 .nt-tile:hover .nt-tile-ops, .nt-tile:focus-within .nt-tile-ops { opacity: 1; }
 .nt-tile-op { width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center; background: rgba(8, 2, 5, .8); border: 1px solid rgba(255, 80, 96, .32); color: #fff; cursor: pointer; }
 .nt-tile-op:hover { background: var(--accent); border-color: transparent; }
 .nt-tile-op.del:hover { background: var(--err); }
 .nt-tile-add { --edge-a: rgba(255, 100, 114, .7); --edge-b: rgba(255, 42, 61, .26); --fill-a: rgba(16, 4, 8, .66); --fill-b: rgba(6, 2, 4, .74); }
-.nt-tile-add .nt-tile-ic { width: 42px; height: 42px; border-radius: 11px; border: 1px dashed rgba(255, 96, 112, .55); background: rgba(255, 42, 61, .06); color: var(--accent2); font-size: inherit; filter: none; }
-.nt-tile-add .nt-tile-ic svg { width: 20px; height: 20px; }
+.nt-tile-add .nt-tile-ic { width: calc(42px * var(--ts, 1)); height: calc(42px * var(--ts, 1)); border-radius: 11px; border: 1px dashed rgba(255, 96, 112, .55); background: rgba(255, 42, 61, .06); color: var(--accent2); font-size: inherit; filter: none; }
+.nt-tile-add .nt-tile-ic svg { width: calc(20px * var(--ts, 1)); height: calc(20px * var(--ts, 1)); }
 .nt-tile-add .nt-tile-ic .ic { display: grid; place-items: center; }
 .nt-tile-add:hover .nt-tile-ic { background: rgba(255, 42, 61, .18); color: #fff; }
 
@@ -313,7 +352,7 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 .nt-weather > .ic { animation: ntFloat 5.4s ease-in-out infinite; }
 .nt-clock.tick { animation: ntClockTick .55s cubic-bezier(.2, .8, .24, 1); }
 .nt-search-wrap { isolation: isolate; }
-.nt-search-wrap::before { content: ''; position: absolute; inset: 4px 14px; z-index: -1; border-radius: 24px; background: radial-gradient(60% 120% at 50% 50%, color-mix(in srgb, var(--accent) 60%, transparent), transparent 74%); filter: blur(20px); opacity: .26; pointer-events: none; animation: ntSearchBreath 5.2s ease-in-out infinite; transition: opacity .25s; }
+.nt-search-wrap::before { content: ''; position: absolute; inset: 4px 14px; z-index: -1; border-radius: 24px; background: radial-gradient(60% 120% at 50% 50%, color-mix(in srgb, var(--accent) 60%, transparent), transparent 74%); filter: blur(20px); opacity: .26; pointer-events: none; transition: opacity .25s; }
 .nt-search-wrap:focus-within::before { opacity: .62; animation-duration: 2.4s; }
 .nt-engsel > .ic { transition: rotate .18s ease, opacity .15s; }
 .nt-engsel[aria-expanded="true"] > .ic:last-child { rotate: 180deg; }
@@ -364,7 +403,8 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 @keyframes ntHaloPulse { 0%, 100% { opacity: .68; scale: .95; } 50% { opacity: 1; scale: 1.07; } }
 @keyframes ntEyeIn { from { opacity: 0; scale: .7; } to { opacity: 1; scale: 1; } }
 @keyframes ntIris { 0%, 100% { box-shadow: 0 0 16px 3px rgba(255, 42, 61, .42), inset 0 0 10px rgba(255, 60, 82, .5); } 50% { box-shadow: 0 0 24px 6px rgba(255, 42, 61, .66), inset 0 0 14px rgba(255, 96, 112, .66); } }
-@keyframes ntPupil { 0%, 100% { scale: 1; filter: brightness(1); } 50% { scale: .84; filter: brightness(1.28); } }
+@keyframes ntLogoPulse { 0%, 100% { filter: drop-shadow(0 0 16px rgba(255, 42, 61, .65)) drop-shadow(0 0 36px rgba(255, 42, 61, .28)) brightness(1.08) saturate(1.1); } 50% { filter: drop-shadow(0 0 24px rgba(255, 42, 61, .9)) drop-shadow(0 0 52px rgba(255, 42, 61, .45)) brightness(1.2) saturate(1.2); } }
+@keyframes ntPupil { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(.86); filter: brightness(1.28); } }
 @keyframes ntGlint { 0%, 100% { opacity: .95; scale: 1; } 50% { opacity: .42; scale: .7; } }
 @keyframes ntBlink { 0%, 91%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.1); } 97% { transform: scaleY(1); } }
 @keyframes ntTitleGlow { 0%, 100% { filter: drop-shadow(0 2px 0 rgba(40, 0, 6, .9)) drop-shadow(0 0 16px rgba(255, 42, 61, .5)); } 50% { filter: drop-shadow(0 2px 0 rgba(40, 0, 6, .9)) drop-shadow(0 0 30px rgba(255, 42, 61, .86)); } }
@@ -393,8 +433,8 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
 
 /* Motion off: neutralize the cursor-driven transforms too (body.no-anim is set only by the browser's own
    theme.animations setting — the OS-level reduced-motion flag is deliberately not used, see newtab.js). */
-.no-anim .nt-ecl-rays, .no-anim .nt-ecl-ring, .no-anim .nt-ecl-orbit, .no-anim .nt-ecl-disc { translate: none !important; rotate: none !important; animation: none !important; }
-.no-anim .nt-eclipse { animation: none !important; }
+.no-anim .nt-eye, .no-anim .nt-eye-halo, .no-anim .nt-eye-rays, .no-anim .nt-eye-ring, .no-anim .nt-eye-orbit, .no-anim .nt-eye-blink, .no-anim .nt-eye-iris, .no-anim .nt-eye-pupil, .no-anim .nt-eye-glint, .no-anim .nt-banner-logo, .no-anim .nt-banner-halo { animation: none !important; }
+.no-anim .nt-eye-tilt, .no-anim .nt-eye-iris, .no-anim .nt-eye-pupil, .no-anim .nt-eye-glint, .no-anim .nt-eye-rays, .no-anim .nt-eye-ring, .no-anim .nt-eye-orbit { translate: none !important; rotate: none !important; scale: none !important; }
 .no-anim .nt-bg, .no-anim .nt-glow { translate: none !important; }
 
 /* Prompt modal used by "add / edit tile" and "new workspace" */
@@ -419,22 +459,23 @@ body.nt-plain .nt-dim { background: radial-gradient(760px 460px at 42% 30%, rgba
   .nt-top { padding: 8px 12px 0 12px; }
   .nt-cols { padding: 6px 12px 14px 12px; }
   .nt-head { flex-wrap: wrap; }
-  .nt-tiles { gap: 9px; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); }
-  .nt-tile { min-height: 86px; padding: 9px 5px 8px; }
+  .nt-tiles { gap: calc(9px * var(--ts, 1)); grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); }
+  .nt-tile { min-height: calc(86px * var(--ts, 1) * var(--sz, 1)); padding: calc(9px * var(--sz, 1)) 5px calc(8px * var(--sz, 1)); }
   .nt-banner-ver { display: none; }
   .nt-banner { --eye: 104px; }
+  .nt-banner-logo { max-width: 200px; }
   .nt-wordmark { width: clamp(210px, 46vw, 280px); }
   .nt-mu-services { margin-left: 0; justify-content: flex-start; }
   .nt-weather .wc { max-width: 110px; }
 }
 @media (max-height: 740px) {
   .nt-banner { min-height: 172px; --eye: 104px; }
-  .nt-banner-art { height: calc(var(--eye) + 6px); }
+  .nt-banner-art { height: calc(var(--eye) + 10px); }
   .nt-wordmark { width: clamp(200px, 20vw, 270px); }
   .nt-center { gap: 10px; }
-  .nt-tile { min-height: 84px; padding: 8px 5px 7px; gap: 5px; }
-  .nt-tile-ic, .nt-tile-ic svg { width: 36px; height: 36px; }
-  .nt-tile-ic.nt-ti-letter, .nt-tile-add .nt-tile-ic { width: 36px; height: 36px; }
+  .nt-tile { min-height: calc(84px * var(--ts, 1) * var(--sz, 1)); padding: calc(8px * var(--sz, 1)) 5px calc(7px * var(--sz, 1)); gap: calc(5px * var(--sz, 1)); }
+  .nt-tile-ic, .nt-tile-ic svg { width: calc(36px * var(--ts, 1) * var(--sz, 1)); height: calc(36px * var(--ts, 1) * var(--sz, 1)); }
+  .nt-tile-ic.nt-ti-letter, .nt-tile-add .nt-tile-ic { width: calc(36px * var(--ts, 1) * var(--sz, 1)); height: calc(36px * var(--ts, 1) * var(--sz, 1)); }
 }
 
 /* ── History / bookmarks ── */

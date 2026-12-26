@@ -151,14 +151,21 @@ test('newtab pages load the shared model, edit host and IPC handler', () => {
   assert.ok(newtabHtml.includes('id="ntEditBar"'), 'newtab page missing #ntEditBar');
   assert.ok(newtabHtml.includes('id="ntFreeLayer"'), 'newtab page missing #ntFreeLayer');
   const newtabJs = fs.readFileSync(path.join(ROOT, 'renderer', 'internal', 'newtab.js'), 'utf8');
-  for (const bit of ['newtab.layout', 'newtab-edit', 'setNtEdit', 'renderNtEditBar', 'ntDropTarget', 'toggleNtBlock', 'PGNewtab', 'freeNodes', 'applyFreeTransforms', 'startFreeDrag', 'startFreeResize', 'ntResetFreeObject', 'freeTileKey', 'renderFreeHud']) {
+  for (const bit of ['newtab.layout', 'newtab.appearance', 'newtab-edit', 'setNtEdit', 'renderNtEditBar', 'ntDropTarget', 'toggleNtBlock', 'PGNewtab', 'freeNodes', 'applyFreeTransforms', 'startFreeDrag', 'startFreeResize', 'ntResetFreeObject', 'freeTileKey', 'renderFreeHud', 'tileIndexByKey', 'deleteFreeObject', 'obj-del', 'obj-shape', 'obj-size', 'cycleTileShape', 'saveAppearance', 'applyBlocks', 'bindEyeTracking', 'nt-eye-iris', 'nt-eye-glint', 'nt-eye-face', 'ntBanner', 'FREE_GROUPS', 'GROUP_KEYS', 'is-group', 'nt-free-group-bar', 'nt-free-grip']) {
     assert.ok(newtabJs.includes(bit), `newtab.js missing ${bit}`);
   }
-  assert.ok(newtabJs.includes('dataset: { tileId: tile.id }'), 'tiles need a stable data-tile-id for free layout keys');
+  assert.ok(newtabJs.includes('tileId: tile.id'), 'tiles need a stable data-tile-id for free layout keys');
   const settingsJs = fs.readFileSync(path.join(ROOT, 'renderer', 'internal', 'settings.js'), 'utf8');
-  for (const bit of ['newtab.layout', 'newtabRailEdit', 'PGNewtab', 'ntLayout']) assert.ok(settingsJs.includes(bit), `settings.js missing ${bit}`);
+  for (const bit of ['newtab.layout', 'newtab.appearance', 'newtabRailEdit', 'PGNewtab', 'ntLayout', 'svAppearance', 'startAppearanceDesc']) assert.ok(settingsJs.includes(bit), `settings.js missing ${bit}`);
   const ipcJs = fs.readFileSync(path.join(ROOT, 'main', 'ipc-internal.js'), 'utf8');
   assert.ok(ipcJs.includes("case 'newtab.layout'"), 'ipc-internal.js missing newtab.layout case');
+  assert.ok(ipcJs.includes("case 'newtab.appearance'"), 'ipc-internal.js missing newtab.appearance case');
+  const css = fs.readFileSync(path.join(ROOT, 'renderer', 'internal', 'internal.css'), 'utf8');
+  for (const bit of ['.nt-eye-tilt', '.nt-eye-blink', '.nt-banner-logo.nt-eye-face', '.nt-eye-iris', '.nt-eye-pupil', '.nt-eye-glint', '--ix', '--look', '@keyframes ntLogoPulse', '@keyframes ntIris', '@keyframes ntPupil', '@keyframes ntGlint', '@keyframes ntBlink', '.nt-cut.shape-round::before', '.nt-cut.shape-pill::before', '.nt-tile.size-s', '.nt-tile.size-l', '--panel-scale', '--ts']) {
+    assert.ok(css.includes(bit), `internal.css missing ${bit}`);
+  }
+  assert.equal(css.includes('.nt-eclipse'), false, 'old eclipse hero must be replaced by the restored eye');
+  assert.ok(newtabJs.includes("src: 'pelix://assets/brand/pelix-logo.png'"), 'the eye face must use the official brand logo');
   const uiJs = fs.readFileSync(path.join(ROOT, 'main', 'controller-ui.js'), 'utf8');
   assert.ok(uiJs.includes("'nt:edit'") && uiJs.includes("'newtab-edit'"), 'page context menu missing new tab edit entry');
 });
@@ -196,6 +203,13 @@ test('free-form layout sanitization clamps offsets and scale, drops bad keys and
   };
   assert.deepEqual(NL.sanitizeFree(raw), expected);
   assert.deepEqual(m.sanitizeFree(raw), expected);
+  // Whole-block group keys are valid layout entries too.
+  assert.deepEqual(NL.GROUP_KEYS, ['tiles', 'panel']);
+  assert.deepEqual(m.GROUP_KEYS, NL.GROUP_KEYS);
+  for (const g of NL.GROUP_KEYS) assert.ok(NL.FREE_KEY_RE.test(g), `free key regex must accept ${g}`);
+  const groups = { tiles: { x: 12.4, y: -8, s: 1.2 }, panel: { x: 0, y: 0, s: 1.55 }, bogus: { x: 3 } };
+  assert.deepEqual(NL.sanitizeFree(groups), { tiles: { x: 12, y: -8, s: 1.2 }, panel: { x: 0, y: 0, s: 1.55 } });
+  assert.deepEqual(m.sanitizeFree(groups), NL.sanitizeFree(groups));
   assert.deepEqual(NL.sanitizeFree(null), {});
   assert.deepEqual(NL.sanitizeFree([1, 2]), {});
   assert.equal(NL.sanitizeFreeEntry({ x: 0, y: 0, s: 1 }), null);
@@ -226,18 +240,87 @@ test('free-form layout persists through saveLayout and survives unrelated patche
   assert.ok(ctx2.writes.some((w) => w[0] === 'layout.newtabFree' && Object.keys(w[1]).length === 0));
 });
 
+test('appearance sanitization and cycling mirror the main-process gatekeeper', () => {
+  const m = loadModel();
+  assert.deepEqual(m.SHAPES, NL.SHAPES);
+  assert.deepEqual(m.TILE_SIZES, NL.TILE_SIZES);
+  assert.equal(m.TILE_SCALE_MIN, NL.TILE_SCALE_MIN);
+  assert.equal(m.TILE_SCALE_MAX, NL.TILE_SCALE_MAX);
+  assert.equal(m.PANEL_SCALE_MIN, NL.PANEL_SCALE_MIN);
+  assert.equal(m.PANEL_SCALE_MAX, NL.PANEL_SCALE_MAX);
+  assert.deepEqual(m.APPEARANCE_KEYS, NL.APPEARANCE_KEYS);
+  assert.deepEqual(m.APPEARANCE_PATHS, NL.APPEARANCE_PATHS);
+  assert.deepEqual(m.DEFAULT_APPEARANCE, NL.DEFAULT_APPEARANCE);
+  assert.deepEqual(m.DEFAULT_APPEARANCE, { tileShape: 'cut', tileSize: 100, panelShape: 'cut', panelSize: 100, showAddTile: true, showBanner: true, showSearch: true, showMusic: true, showTop: true });
+  const raw = { tileShape: 'hexagon', tileSize: 999, panelShape: 'pill', panelSize: 5, showAddTile: false, showBanner: 'no', showSearch: 0, showMusic: null, showTop: undefined, extra: 'ignored' };
+  const exp = { tileShape: 'cut', tileSize: 140, panelShape: 'pill', panelSize: 80, showAddTile: false, showBanner: true, showSearch: true, showMusic: true, showTop: true };
+  assert.deepEqual(NL.sanitizeAppearance(raw), exp);
+  assert.deepEqual(m.sanitizeAppearance(raw), exp);
+  const low = { tileSize: '12', panelSize: -40 };
+  assert.equal(NL.sanitizeAppearance(low).tileSize, 70);
+  assert.equal(NL.sanitizeAppearance(low).panelSize, 80);
+  assert.equal(NL.sanitizeAppearance({ tileSize: 'abc', panelSize: NaN }).tileSize, 100);
+  // Shapes and size steps cycle in order in both directions and wrap around.
+  assert.equal(NL.nextShape('cut'), 'round'); assert.equal(NL.nextShape('round', 1), 'square');
+  assert.equal(NL.nextShape('square', 1), 'pill'); assert.equal(NL.nextShape('pill', 1), 'cut');
+  assert.equal(NL.nextShape('cut', -1), 'pill'); assert.equal(NL.nextShape('bogus', 1), 'round');
+  assert.equal(NL.nextTileSize('m'), 'l'); assert.equal(NL.nextTileSize('l'), 's'); assert.equal(NL.nextTileSize('s'), 'm');
+  assert.equal(NL.nextTileSize('l', -1), 'm'); assert.equal(NL.nextTileSize('bogus'), 'l');
+  for (const sh of NL.SHAPES) assert.equal(m.nextShape(sh), NL.nextShape(sh));
+  for (const sz of NL.TILE_SIZES) assert.equal(m.nextTileSize(sz), NL.nextTileSize(sz));
+  // Settings defaults include the appearance keys so state.get always exposes them.
+  for (const [k, v] of Object.entries(NL.DEFAULT_APPEARANCE)) assert.equal(DEFAULT_SETTINGS.startPage[k], v, `startPage.${k} default`);
+});
+
+test('saveAppearance persists only changed keys, clamps values and supports reset', () => {
+  const ctx = fakeCtx({ startPage: { tileShape: 'cut', tileSize: 100, panelShape: 'cut', panelSize: 100, showAddTile: true, showBanner: true, showSearch: true, showMusic: true, showTop: true } });
+  const cur = NL.readAppearance(ctx.settings);
+  assert.deepEqual(cur, NL.DEFAULT_APPEARANCE);
+  const saved = NL.saveAppearance(ctx, { tileShape: 'pill', tileSize: 500, panelShape: 'square', panelSize: '55', showBanner: false });
+  assert.deepEqual(saved, { tileShape: 'pill', tileSize: 140, panelShape: 'square', panelSize: 80, showAddTile: true, showBanner: false, showSearch: true, showMusic: true, showTop: true });
+  assert.deepEqual(ctx.writes, [
+    ['startPage.tileShape', 'pill'], ['startPage.tileSize', 140], ['startPage.panelShape', 'square'],
+    ['startPage.panelSize', 80], ['startPage.showBanner', false]
+  ]);
+  // No-op patch writes nothing; an empty payload keeps every value.
+  ctx.writes.length = 0;
+  assert.deepEqual(NL.saveAppearance(ctx, {}), saved);
+  assert.deepEqual(NL.saveAppearance(ctx, { tileShape: 'pill', showSearch: true, bogus: 1 }), saved, 'no-op patch keeps hidden blocks hidden');
+  assert.deepEqual(ctx.writes, [], 'no-op patch must not write anything');
+  // Only an explicit false hides a block; any other value keeps it visible.
+  assert.equal(NL.saveAppearance(ctx, { showBanner: 'yes' }).showBanner, true);
+  assert.equal(NL.sanitizeAppearance({ showBanner: 0 }).showBanner, true);
+  NL.saveAppearance(ctx, { showBanner: false });
+  ctx.writes.length = 0;
+  assert.deepEqual(NL.readAppearance(ctx.settings), saved);
+  // reset:true restores defaults, writing back every key that differed.
+  NL.saveAppearance(ctx, { reset: true });
+  assert.deepEqual(NL.readAppearance(ctx.settings), NL.DEFAULT_APPEARANCE);
+  assert.deepEqual(ctx.writes.map((w) => w[0]).sort(), ['startPage.panelShape', 'startPage.panelSize', 'startPage.showBanner', 'startPage.tileShape', 'startPage.tileSize']);
+  // Garbage payloads never throw and never pollute settings.
+  assert.deepEqual(NL.saveAppearance(ctx, null), NL.DEFAULT_APPEARANCE);
+  assert.deepEqual(NL.saveAppearance(ctx, [1, 2, 3]), NL.DEFAULT_APPEARANCE);
+});
+
 test('new tab editor localization keys exist in both locales', () => {
   const ru = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'ru.json'), 'utf8'));
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'en.json'), 'utf8'));
   const keys = ['edit', 'editAdd', 'editBlocks', 'editDone', 'editDropHere', 'editHidden', 'editHide', 'editHint', 'editReset', 'editResetTitle', 'editResize', 'editSelected', 'editTitle',
-    'freeLabelTop', 'freeLabelClock', 'freeLabelGreet', 'freeLabelDate', 'freeLabelWeekday', 'freeLabelWeather', 'freeLabelEye', 'freeLabelWordmark', 'freeLabelSearch', 'freeLabelMusic', 'freeSelected', 'freeResetObj'];
+    'freeLabelTop', 'freeLabelClock', 'freeLabelGreet', 'freeLabelDate', 'freeLabelWeekday', 'freeLabelWeather', 'freeLabelEye', 'freeLabelWordmark', 'freeLabelSearch', 'freeLabelMusic', 'freeSelected', 'freeResetObj',
+    'eyeAria', 'shapeCut', 'shapeRound', 'shapeSquare', 'shapePill', 'tileSizeS', 'tileSizeM', 'tileSizeL', 'tileShape', 'tileShapeHint', 'panelShape', 'panelShapeHint', 'sizeLess', 'sizeMore', 'editTiles', 'editPanel', 'freeDeleteObj',
+    'blockBanner', 'blockSearch', 'blockMusic', 'blockTop', 'blockAddTile', 'tileRemove', 'tileRemoveConfirm', 'tileResize',
+    'freeLabelTiles', 'freeLabelPanel'];
   for (const k of keys) {
     assert.equal(typeof ru.newtab[k], 'string', `ru.newtab.${k}`);
     assert.equal(typeof en.newtab[k], 'string', `en.newtab.${k}`);
+    assert.ok(ru.newtab[k].length > 0 && en.newtab[k].length > 0, `empty locale value for newtab.${k}`);
   }
-  const sKeys = ['newtabRail', 'newtabRailDesc', 'newtabRailEdit', 'newtabRailEditTitle', 'newtabRailReset', 'newtabRailResetToast', 'newtabRailHidden', 'newtabRailNoneHidden', 'newtabRailSize', 'newtabRailSizeDesc'];
+  const sKeys = ['newtabRail', 'newtabRailDesc', 'newtabRailEdit', 'newtabRailEditTitle', 'newtabRailReset', 'newtabRailResetToast', 'newtabRailHidden', 'newtabRailNoneHidden', 'newtabRailSize', 'newtabRailSizeDesc',
+    'startAppearance', 'startAppearanceDesc', 'tileShape', 'tileShapeDesc', 'tileSize', 'tileSizeDesc', 'tileSizeValue', 'panelShape', 'panelShapeDesc', 'panelSize', 'panelSizeDesc', 'resetAppearance', 'resetAppearanceDone',
+    'showBannerDesc', 'showSearchDesc', 'showMusicDesc', 'showTopDesc', 'showAddTileDesc', 'showClock', 'showDate', 'showWeather', 'showWorkspaces'];
   for (const k of sKeys) {
     assert.equal(typeof ru.settings[k], 'string', `ru.settings.${k}`);
     assert.equal(typeof en.settings[k], 'string', `en.settings.${k}`);
+    assert.ok(ru.settings[k].length > 0 && en.settings[k].length > 0, `empty locale value for settings.${k}`);
   }
 });

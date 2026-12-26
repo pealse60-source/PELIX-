@@ -7,7 +7,7 @@ const { loadLocale, availableLocales } = require('./i18n');
 const { deepMerge, clone } = require('./store');
 const { log } = require('./logger');
 const { saveLayout: saveToolbarLayout } = require('./toolbar-layout');
-const { saveLayout: saveNewtabLayout } = require('./newtab-layout');
+const { saveLayout: saveNewtabLayout, saveAppearance: saveNewtabAppearance } = require('./newtab-layout');
 const themeCodec = require('./theme-codec');
 const crypto = require('crypto');
 
@@ -74,6 +74,10 @@ async function handleInternal(appCtx, ctrl, tab, method, payload) {
     case 'newtab.layout': {
       const layout = saveNewtabLayout(ctx, payload || {});
       return { ok: true, layout };
+    }
+    case 'newtab.appearance': {
+      const appearance = saveNewtabAppearance(ctx, payload || {});
+      return { ok: true, appearance };
     }
 
     // ── History / bookmarks ──────────────────────────────────────

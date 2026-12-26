@@ -161,6 +161,15 @@ const DEFAULT_SETTINGS = {
   startPage: {
     columns: 6,
     tiles: DEFAULT_TILES,
+    tileShape: 'cut',
+    tileSize: 100,
+    panelShape: 'cut',
+    panelSize: 100,
+    showAddTile: true,
+    showBanner: true,
+    showSearch: true,
+    showMusic: true,
+    showTop: true,
     showClock: true,
     showDate: true,
     showWeather: true,
@@ -175,7 +184,8 @@ const DEFAULT_SETTINGS = {
       fps: 30,
       volume: 0,
       muted: true,
-      dim: 0.42
+      dim: 0.42,
+      tint: '#ff2a3d'
     },
     effects: { glow: true, particles: false }
   },

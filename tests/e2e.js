@@ -199,6 +199,12 @@ async function main() {
     };
 
     await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+    // Determinism on a live desktop: the physical mouse keeps moving over the test window and would trigger
+    // real drag handlers / eye tracking between synthetic steps. The suite drives the UI only with synthetic
+    // (untrusted) events, so trusted pointer/mouse events are swallowed in the capture phase for this tab.
+    const blockRealInput = `(() => { const stop = (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }; for (const type of ['pointermove', 'pointerover', 'pointerdown', 'pointerup', 'pointerleave', 'pointercancel', 'mousemove', 'mouseover', 'mousedown', 'mouseup']) window.addEventListener(type, stop, true); })()`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: blockRealInput });
+    await evaluate(blockRealInput);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await sleep(400);
 
@@ -218,10 +224,10 @@ async function main() {
       assert.equal(/\[object /.test(text), false, 'found: ' + (text.match(/\[object [^\]]+\]/) || [''])[0]);
       assert.equal(/\[object /.test(await evaluate(`document.getElementById('nt').innerHTML`)), false);
     });
-    await check('newtab hero, wordmark and music widget render (no load/game widgets)', async () => {
+    await check('newtab hero: old PELIX eye restored with official logo face, wordmark and music widget', async () => {
       const info = await evaluate(`(() => {
         const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), top: Math.round(b.top), bottom: Math.round(b.bottom) }; };
-        const disc = document.querySelector('.nt-ecl-disc'); const word = document.querySelector('.nt-wordmark .pelix-word'); const eye = document.querySelector('.nt-eclipse');
+        const word = document.querySelector('.nt-wordmark .pelix-word'); const eye = document.querySelector('.nt-eye#ntEye'); const face = document.querySelector('.nt-eye .nt-banner-logo.nt-eye-face');
         const letters = [...document.querySelectorAll('.nt-wordmark .pw-l')].map((g) => {
           const p = g.querySelector('.pw-base'); const m = /url\\("?#([^")]+)"?\\)/.exec(p.getAttribute('stroke') || '');
           const grad = m ? document.getElementById(m[1]) : null;
@@ -231,27 +237,90 @@ async function main() {
           slogan: !!document.querySelector('.nt-banner-slogan'), music: document.getElementById('ntWMusic').innerText,
           widgets: !!document.getElementById('ntWidgets'), mon: !!document.getElementById('ntWMon'), game: !!document.getElementById('ntWGame'),
           svc: document.querySelectorAll('.nt-mu-svc').length, imgs: [...document.querySelectorAll('.nt-brand img')].map((i) => i.complete && i.naturalWidth > 0), wmSvg: !!document.querySelector('#ntWordmark svg'),
-          bg: getComputedStyle(document.getElementById('ntBg')).backgroundImage, disc: r(disc), word: r(word), eye: r(eye), letters };
+          bg: getComputedStyle(document.getElementById('ntBg')).backgroundImage, word: r(word), eye: r(eye), face: r(face),
+          faceSrc: face ? face.getAttribute('src') : '', faceOk: !!(face && face.complete && face.naturalWidth > 0),
+          faceRadius: face ? face.getBoundingClientRect().width / 2 : 0,
+          parts: { tilt: !!document.querySelector('.nt-eye .nt-eye-tilt'), blink: !!document.querySelector('.nt-eye .nt-eye-blink'), iris: !!document.querySelector('.nt-eye .nt-eye-iris'), pupil: !!document.querySelector('.nt-eye .nt-eye-iris .nt-eye-pupil'), glint: !!document.querySelector('.nt-eye .nt-eye-glint'), rings: document.querySelectorAll('.nt-eye .nt-eye-ring').length, orbits: document.querySelectorAll('.nt-eye .nt-eye-orbit i').length, halo: !!document.querySelector('.nt-eye .nt-eye-halo'), rays: !!document.querySelector('.nt-eye .nt-eye-rays') },
+          oldEclipse: !!document.querySelector('.nt-eclipse, .nt-ecl-disc'), letters };
       })()`);
       assert.equal(info.nav, 7, 'navigation rail items');
       assert.equal(info.banner, 'PELIX');
       assert.equal(info.widgets, false, 'right widget column must be removed');
       assert.equal(info.mon, false, 'monitor widget must be removed');
       assert.equal(info.game, false, 'game widget must be removed');
-      // Slogans were removed; the hero is the small eclipse disc above the PELIX wordmark (not a giant pupil over it).
       assert.equal(info.slogan, false, 'hero slogan must be gone');
-      assert.ok(info.disc && info.word && info.eye, 'eclipse disc and wordmark must exist');
+      assert.equal(info.oldEclipse, false, 'the eclipse placeholder must be replaced by the old eye');
+      assert.ok(info.eye && info.face && info.word, 'eye, logo face and wordmark must exist');
+      assert.equal(info.faceSrc, 'pelix://assets/brand/pelix-logo.png', 'eye face must be the official brand logo');
+      assert.equal(info.faceOk, true, 'eye face image must load');
+      // No pupil: the bright red centre ball was removed so it no longer hides the logo face.
+      assert.deepEqual(info.parts, { tilt: true, blink: true, iris: true, pupil: false, glint: true, rings: 2, orbits: 2, halo: true, rays: true });
+      // 1.96× box: rings/rays/orbit wrapper is wider than the --eye face but still modest relative to the hero.
+      assert.ok(info.eye.w > info.face.w * 1.8 && info.eye.w < info.face.w * 2.1, `eye box must wrap the 1.96× ring system (eye ${info.eye.w}, face ${info.face.w})`);
+      assert.ok(Math.abs((info.eye.y + info.eye.h / 2) - (info.face.y + info.face.h / 2)) <= 2, 'face must be centred in the eye box');
+      assert.ok(info.face.bottom <= info.word.top + 8, `eye face must sit above the wordmark (face bottom ${info.face.bottom}, word top ${info.word.top})`);
+      assert.ok(Math.abs((info.face.x + info.face.w / 2) - (info.word.x + info.word.w / 2)) <= 2, 'eye and wordmark must be horizontally centred on each other');
       assert.equal(info.letters.length, 5, 'five wordmark letters (P E L I X)');
       // The I is a pure vertical stroke (zero geometry width), so check its paint server instead: every letter
       // must be stroked with a resolvable userSpaceOnUse gradient, otherwise objectBoundingBox collapses the I.
       assert.ok(info.letters.every((l) => l.len > 40 && l.sw > 0 && l.tag === 'lineargradient' && l.units === 'userSpaceOnUse'), 'every letter including I must be painted: ' + JSON.stringify(info.letters));
-      assert.ok(info.disc.w <= info.eye.w * 0.3, `pupil disc must stay small relative to the eye (disc ${info.disc.w}, eye ${info.eye.w})`);
-      assert.ok(info.disc.bottom <= info.word.top + 1, `pupil disc must not cover the wordmark (disc bottom ${info.disc.bottom}, word top ${info.word.top})`);
       assert.match(info.music, /Музыка/);
       assert.equal(info.svc, 4, 'four music service buttons in the empty state');
       assert.ok(info.imgs.length >= 1 && info.imgs.every(Boolean), 'brand images must load');
       assert.equal(info.wmSvg, true, 'vector PELIX wordmark must render');
       assert.match(info.bg, /crimson-abyss\.png/);
+    });
+    await check('newtab eye: follows cursor (fast iris, slower tilt), dilates on look, wanders when idle and respects no-anim', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const eye = document.getElementById('ntEye'); const iris = eye.querySelector('.nt-eye-iris'); const tilt = eye.querySelector('.nt-eye-tilt');
+        const num = (el, v) => parseFloat(el.style.getPropertyValue(v)) || 0;
+        const rr = eye.getBoundingClientRect(); const cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2;
+        const move = (x, y) => document.documentElement.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true }));
+        const wait = async (fn, ms = 1600) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await sleep(35); } return fn(); };
+        const out = {};
+        // Cursor far right & slightly below the eye.
+        move(cx + 420, cy + 150);
+        await wait(() => num(eye, '--ix') > 0.55 && num(eye, '--iy') > 0.15, 1800);
+        out.right = { ix: +num(eye, '--ix').toFixed(3), iy: +num(eye, '--iy').toFixed(3), ex: +num(eye, '--ex').toFixed(3), ey: +num(eye, '--ey').toFixed(3), look: +num(eye, '--look').toFixed(3) };
+        out.irisTranslate = getComputedStyle(iris).translate; out.tiltRotate = getComputedStyle(tilt).rotate;
+        out.irisBoxShadow = getComputedStyle(iris).boxShadow;
+        // Cursor far left & above the eye.
+        move(cx - 420, cy - 180);
+        await wait(() => num(eye, '--ix') < -0.55 && num(eye, '--iy') < -0.15, 1800);
+        out.left = { ix: +num(eye, '--ix').toFixed(3), iy: +num(eye, '--iy').toFixed(3) };
+        out.irisTranslateLeft = getComputedStyle(iris).translate;
+        // Rest the pointer: after EYE_IDLE_MS the eye starts wandering on its own, then settles when cursor moves again.
+        await sleep(2300);
+        const a1 = { ix: num(eye, '--ix'), iy: num(eye, '--iy') };
+        await sleep(420);
+        const a2 = { ix: num(eye, '--ix'), iy: num(eye, '--iy') };
+        out.idleMoved = Math.hypot(a2.ix - a1.ix, a2.iy - a1.iy) > 0.0008;
+        move(cx + 10, cy + 5);
+        await sleep(80);
+        out.backAim = num(eye, '--ix');
+        // Animations off: eye snaps to neutral and stops tracking, no CSS motion.
+        document.body.classList.add('no-anim');
+        move(cx + 300, cy + 200);
+        await sleep(160);
+        out.noAnim = { ix: num(eye, '--ix'), iy: num(eye, '--iy'), ex: num(eye, '--ex'), ey: num(eye, '--ey') };
+        out.noAnimTranslate = getComputedStyle(iris).translate; out.noAnimTilt = getComputedStyle(tilt).translate;
+        document.body.classList.remove('no-anim');
+        return out;
+      })()`);
+      assert.ok(r.right.ix > 0.55 && r.right.iy > 0.15, 'iris must dart toward a cursor on the right/below: ' + JSON.stringify(r.right));
+      assert.ok(r.right.ex > 0.2 && r.right.ey > 0.05, 'tilt/rings follow the cursor too: ' + JSON.stringify(r.right));
+      assert.ok(r.right.ex < r.right.ix + 0.2, 'outer tilt lags behind the fast iris');
+      assert.ok(r.right.look > 0.15, 'pupil dilation variable --look must be published: ' + r.right.look);
+      assert.match(r.irisTranslate, /-?\d+(\.\d+)?px -?\d+(\.\d+)?px/, 'iris must be translated by the tracking vars: ' + r.irisTranslate);
+      assert.match(r.tiltRotate, /-?\d+(\.\d+)?deg/, 'outer eye must rotate with vertical tracking: ' + r.tiltRotate);
+      assert.match(r.irisBoxShadow, /px/, 'iris glow renders');
+      assert.ok(r.left.ix < -0.55 && r.left.iy < -0.15, 'iris must follow a cursor on the left/above: ' + JSON.stringify(r.left));
+      assert.match(r.irisTranslateLeft, /^-/, 'iris translate must flip negative on the left: ' + r.irisTranslateLeft);
+      assert.equal(r.idleMoved, true, 'after resting, the eye must wander on its own');
+      assert.ok(Math.abs(r.backAim) < 0.3, 'moving the cursor again must re-aim the eye near the pointer: ' + r.backAim);
+      assert.ok(Math.abs(r.noAnim.ix) < 0.001 && Math.abs(r.noAnim.ex) < 0.001, 'no-anim must neutralise tracking: ' + JSON.stringify(r.noAnim));
+      assert.ok(/none|0px 0px/.test(r.noAnimTranslate), 'no-anim must drop iris translate: ' + r.noAnimTranslate);
     });
     await check('newtab interactions: more menu, engine picker, tile dialog', async () => {
       const r = await evaluate(`(async () => {
@@ -561,7 +630,7 @@ async function main() {
       assert.equal(r.editBar, true); assert.equal(r.editing, true);
       assert.equal(r.xCount, 7, 'hide handles for all 7 rail buttons');
       assert.equal(r.gripCount, 7, 'resize grips for all 7 rail buttons');
-      assert.deepEqual(r.toggles, ['showClock', 'showDate', 'showWeather', 'showWorkspaces']);
+      assert.deepEqual(r.toggles, ['showClock', 'showDate', 'showWeather', 'showWorkspaces', 'showBanner', 'showSearch', 'showMusic', 'showTop', 'showAddTile']);
       assert.deepEqual(r.sel, ['history']);
       assert.match(r.selInfoBefore, /44/);
       assert.equal(r.historyW, 45, '+ button bumps the selected rail button by 1 px');
@@ -736,6 +805,361 @@ async function main() {
       assert.equal(persisted.search, '');
       assert.equal(persisted.tile, '');
       assert.equal(persisted.free, 0);
+      assert.deepEqual(logs, []);
+    });
+
+    await check('newtab groups: all tiles and the clock panel move and scale as one block', async () => {
+      await navigate('pelix://newtab/?edit=1', `location.search === '?edit=1' && !!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 12`, 12000);
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
+        const pe = (type, x, y, id) => new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, pointerId: id, isPrimary: true });
+        const stateFree = async () => { const st = await window.pelix.call('state.get'); return (st.state.settings.layout && st.state.settings.layout.newtabFree) || {}; };
+        const waitFree = async (fn, ms = 2500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const f = await stateFree(); if (fn(f)) return f; await sleep(80); } return await stateFree(); };
+        const boxOf = (key) => q('#ntFreeLayer .nt-free-box[data-key="' + key + '"]');
+        const out = {};
+        out.groupBoxes = { tiles: !!boxOf('tiles'), panel: !!boxOf('panel') };
+        out.boxClass = boxOf('tiles').className;
+        out.barText = (boxOf('tiles').querySelector('.nt-free-group-bar .nt-free-group-name') || {}).textContent || '';
+        out.barCursor = getComputedStyle(boxOf('tiles').querySelector('.nt-free-group-bar')).cursor;
+        const grid = q('#ntTiles'); const hero = q('#ntHero');
+        const tiles = qa('#ntTiles .nt-tile');
+        const first = tiles[0]; const last = tiles[tiles.length - 1];
+        const f0 = first.getBoundingClientRect(); const l0 = last.getBoundingClientRect();
+        const h0 = hero.getBoundingClientRect();
+        // Drag the whole tile group by its label.
+        const tag = boxOf('tiles').querySelector('.nt-free-group-bar');
+        const tr = tag.getBoundingClientRect(); const tx = tr.left + tr.width / 2, ty = tr.top + tr.height / 2;
+        tag.dispatchEvent(pe('pointerdown', tx, ty, 21));
+        await sleep(60);
+        window.dispatchEvent(pe('pointermove', tx + 40, ty + 20, 21));
+        await sleep(80);
+        window.dispatchEvent(pe('pointerup', tx + 40, ty + 20, 21));
+        let fr = await waitFree((f) => f.tiles && f.tiles.x === 40 && f.tiles.y === 20);
+        await sleep(200);
+        const f1 = first.getBoundingClientRect(); const l1 = last.getBoundingClientRect();
+        out.tilesEntry = fr.tiles || null;
+        out.firstDx = Math.round(f1.left - f0.left); out.firstDy = Math.round(f1.top - f0.top);
+        out.lastDx = Math.round(l1.left - l0.left); out.lastDy = Math.round(l1.top - l0.top);
+        out.gridStyle = grid.style.getPropertyValue('transform');
+        out.selInfo = (q('#ntFreeHud .nte-selinfo') || {}).textContent || '';
+        out.hudDel = !!q('#ntFreeHud [data-nte="obj-del"]');
+        // Resize the whole clock panel with its corner handle.
+        const handle = boxOf('panel').querySelector('.nt-free-resize');
+        const hr = handle.getBoundingClientRect(); const hx = hr.left + hr.width / 2, hy = hr.top + hr.height / 2;
+        const grow = Math.round(h0.width * 0.12);
+        handle.dispatchEvent(pe('pointerdown', hx, hy, 22));
+        await sleep(60);
+        window.dispatchEvent(pe('pointermove', hx + grow, hy, 22));
+        await sleep(80);
+        window.dispatchEvent(pe('pointerup', hx + grow, hy, 22));
+        fr = await waitFree((f) => f.panel && f.panel.s > 1.05);
+        await sleep(200);
+        const h1 = hero.getBoundingClientRect();
+        out.panelEntry = fr.panel || null;
+        out.heroRatio = Number((h1.width / h0.width).toFixed(3));
+        out.heroStyle = hero.style.getPropertyValue('transform');
+        // Reset only the tile group; the panel keeps its scale.
+        tag.dispatchEvent(pe('pointerdown', tx + 40, ty + 20, 23));
+        window.dispatchEvent(pe('pointerup', tx + 40, ty + 20, 23));
+        await sleep(200);
+        out.tilesSelInfo = (q('#ntFreeHud .nte-selinfo') || {}).textContent || '';
+        q('#ntFreeHud [data-nte="free-reset"]').click();
+        fr = await waitFree((f) => !f.tiles);
+        await sleep(200);
+        out.afterReset = { tiles: fr.tiles || null, panel: fr.panel || null, gridTransform: grid.style.getPropertyValue('transform') };
+        // Leave a clean page for the following checks: clear every object and close the editor.
+        q('#ntEditBar [data-nte="reset"]').click(); await sleep(500);
+        q('#ntEditBar [data-nte="done"]').click(); await sleep(280);
+        out.afterDone = { editing: q('#nt').classList.contains('nt-editing'), layerHidden: q('#ntFreeLayer').hidden, free: Object.keys(await stateFree()).length };
+        return out;
+      })()`);
+      assert.equal(r.groupBoxes.tiles && r.groupBoxes.panel, true, 'group boxes must exist: ' + JSON.stringify(r.groupBoxes));
+      assert.match(r.boxClass, /is-group/);
+      assert.match(r.barText, /Все плитки|All tiles/, 'group bar must name the block');
+      assert.equal(r.barCursor, 'grab', 'group bar must look draggable');
+      assert.deepEqual(r.tilesEntry, { x: 40, y: 20, s: 1 });
+      assert.ok(Math.abs(r.firstDx - 40) <= 1 && Math.abs(r.firstDy - 20) <= 1, `first tile must follow the group (${r.firstDx}, ${r.firstDy})`);
+      assert.ok(Math.abs(r.lastDx - 40) <= 1 && Math.abs(r.lastDy - 20) <= 1, `last tile must follow the group (${r.lastDx}, ${r.lastDy})`);
+      assert.match(r.gridStyle, /translate\(40px, 20px\) scale\(1\)/);
+      assert.match(r.selInfo, /Все плитки|All tiles/);
+      assert.equal(r.hudDel, false, 'a group must not offer delete');
+      assert.ok(r.panelEntry && r.panelEntry.s > 1.05, 'panel scale must be stored: ' + JSON.stringify(r.panelEntry));
+      assert.ok(Math.abs(r.heroRatio - r.panelEntry.s) < 0.03, `panel visual ratio ${r.heroRatio} must match ${r.panelEntry.s}`);
+      assert.match(r.heroStyle, /scale\(/);
+      assert.match(r.tilesSelInfo, /Все плитки|All tiles/);
+      assert.equal(r.afterReset.tiles, null, 'group reset must drop the tiles entry');
+      assert.equal(r.afterReset.gridTransform, '');
+      assert.ok(r.afterReset.panel && r.afterReset.panel.s > 1.05, 'the panel keeps its own transform');
+      assert.deepEqual(r.afterDone, { editing: false, layerHidden: true, free: 0 }, 'the group check must leave a clean new tab page');
+      assert.deepEqual(logs, []);
+    });
+
+    // ── New tab appearance: silhouettes, per-tile/global sizes, panel size, deletes, visibility ──
+    await check('newtab appearance: tile & panel shapes/sizes, per-tile controls, block toggles and deletes', async () => {
+      const r = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const q = (s) => document.querySelector(s); const qa = (s) => [...document.querySelectorAll(s)];
+        const pe = (type, x, y, id) => new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, pointerId: id, isPrimary: true });
+        const stateSp = async () => { const st = await window.pelix.call('state.get'); return st.state.settings.startPage || {}; };
+        const waitSp = async (fn, ms = 3500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const sp = await stateSp(); if (fn(sp)) return sp; await sleep(80); } return await stateSp(); };
+        const waitDom = async (fn, ms = 2500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(60); } return fn(); };
+        const okConfirm = async () => { for (let i = 0; i < 30 && !q('.modal-back .modal .actions [data-a="1"]'); i++) await sleep(50); const b = q('.modal-back .modal .actions [data-a="1"]'); if (b) b.click(); };
+        const boxOf = (key) => q('#ntFreeLayer .nt-free-box[data-key="' + key + '"]');
+        const realTiles = () => qa('#ntTiles .nt-tile:not(.nt-tile-add)');
+        const tile0 = () => q('#ntTiles .nt-tile:not(.nt-tile-add)');
+        const out = {};
+        q('#ntNavMore').click(); await sleep(120);
+        q('#ntMoreMenu [data-nt-menu="edit"]').click(); await sleep(300);
+        out.editing = q('#nt').classList.contains('nt-editing');
+        out.editControls = qa('#ntEditBar [data-nte]').map((b) => b.getAttribute('data-nte'));
+
+        // 1) global tile shape cut -> round
+        q('#ntEditBar [data-nte="tile-shape"]').click();
+        await waitSp((sp) => sp.tileShape === 'round');
+        await waitDom(() => tile0() && tile0().classList.contains('shape-round'));
+        out.tileShapeRound = { cls: tile0().className, host: q('#ntTiles').dataset.shape, label: q('#ntEditBar [data-nte="tile-shape"]').textContent.trim() };
+        out.globalTilesRound = realTiles().every((e) => e.classList.contains('shape-round'));
+
+        // 2) global tile size 100 -> 110 (+5 twice): scale var grows and the tiles get taller
+        const h0 = tile0().getBoundingClientRect().height;
+        q('#ntEditBar [data-nte="tile-size-inc"]').click();
+        q('#ntEditBar [data-nte="tile-size-inc"]').click();
+        await waitSp((sp) => sp.tileSize === 110);
+        await waitDom(() => Math.abs(parseFloat(getComputedStyle(q('#ntTiles')).getPropertyValue('--ts')) - 1.1) < 0.001);
+        await sleep(160);
+        const h1 = tile0().getBoundingClientRect().height;
+        out.tileSize = { val: q('#ntEditBar [data-val="tile-size"]').textContent.trim(), h0: Math.round(h0), h1: Math.round(h1), ts: q('#ntTiles').style.getPropertyValue('--ts') };
+
+        // 3) per-tile shape: first tile takes its own silhouette (round -> square), the second keeps following global
+        tile0().querySelector('[data-op="shape"]').click();
+        await waitSp((sp) => sp.tiles && sp.tiles[0] && sp.tiles[0].shape === 'square');
+        await waitDom(() => tile0().classList.contains('shape-square'));
+        out.tileOwnShape = { first: tile0().dataset.shape, second: realTiles()[1].dataset.shape, stateShape: (await stateSp()).tiles[0].shape, title: tile0().querySelector('[data-op="shape"]').title };
+
+        // 4) per-tile size cycles m -> l -> s (wraps); l spans two grid columns
+        const wBefore = tile0().getBoundingClientRect().width;
+        out.tileSizeBefore = tile0().dataset.size;
+        tile0().querySelector('[data-op="resize"]').click();
+        await waitSp((sp) => sp.tiles[0].size === 'l');
+        await waitDom(() => tile0().dataset.size === 'l');
+        await sleep(160);
+        out.tileSizeL = { size: tile0().dataset.size, w: Math.round(tile0().getBoundingClientRect().width), title: tile0().querySelector('[data-op="resize"]').title };
+        tile0().querySelector('[data-op="resize"]').click();
+        await waitSp((sp) => sp.tiles[0].size === 's');
+        await waitDom(() => tile0().dataset.size === 's');
+        await sleep(160);
+        out.tileSizeS = { size: tile0().dataset.size, w: Math.round(tile0().getBoundingClientRect().width), title: tile0().querySelector('[data-op="resize"]').title };
+        out.tileSizeBeforeW = Math.round(wBefore);
+
+        // 5) panel shape cut -> round -> square -> pill and panel size 100 -> 110
+        q('#ntEditBar [data-nte="panel-shape"]').click(); await waitSp((sp) => sp.panelShape === 'round');
+        q('#ntEditBar [data-nte="panel-shape"]').click(); await waitSp((sp) => sp.panelShape === 'square');
+        q('#ntEditBar [data-nte="panel-shape"]').click(); await waitSp((sp) => sp.panelShape === 'pill');
+        await waitDom(() => q('#ntHero').classList.contains('shape-pill'));
+        out.panelShape = { cls: q('#ntHero').className, data: q('#ntHero').dataset.shape, label: q('#ntEditBar [data-nte="panel-shape"]').textContent.trim(), pillRadius: getComputedStyle(q('#ntHero'), '::before').borderRadius };
+        const ph0 = q('#ntHero').getBoundingClientRect().height; const pf0 = parseFloat(getComputedStyle(q('#ntClock')).fontSize);
+        q('#ntEditBar [data-nte="panel-size-inc"]').click();
+        q('#ntEditBar [data-nte="panel-size-inc"]').click();
+        await waitSp((sp) => sp.panelSize === 110);
+        await waitDom(() => Math.abs(parseFloat(q('#ntHero').style.getPropertyValue('--panel-scale')) - 1.1) < 0.001);
+        await sleep(160);
+        out.panelSize = { val: q('#ntEditBar [data-val="panel-size"]').textContent.trim(), h0: Math.round(ph0), h1: Math.round(q('#ntHero').getBoundingClientRect().height), f0: Math.round(pf0), f1: Math.round(parseFloat(getComputedStyle(q('#ntClock')).fontSize)), scale: q('#ntHero').style.getPropertyValue('--panel-scale') };
+
+        // 6) block visibility from the edit bar (hide Search, then bring it back)
+        q('#ntEditBar [data-block="showSearch"]').click();
+        await waitSp((sp) => sp.showSearch === false);
+        await waitDom(() => q('#ntSearchWrap').hidden === true);
+        out.searchHidden = { hidden: q('#ntSearchWrap').hidden, pressed: q('#ntEditBar [data-block="showSearch"]').getAttribute('aria-pressed'), boxGone: !boxOf('search') };
+        q('#ntEditBar [data-block="showSearch"]').click();
+        await waitSp((sp) => sp.showSearch === true);
+        await waitDom(() => q('#ntSearchWrap').hidden === false && !!boxOf('search'));
+        out.searchBack = q('#ntSearchWrap').hidden === false;
+
+        // 7) tile delete op: cancel keeps the tile, confirm removes it
+        const delIdx = realTiles().length - 1;
+        const delId = realTiles()[delIdx].dataset.tileId; const nBefore = realTiles().length;
+        realTiles()[delIdx].querySelector('[data-op="del"]').click();
+        await sleep(200);
+        out.delDialog = !!q('.modal-back .modal .actions [data-a="1"]');
+        out.delDialogDanger = !!(q('.modal-back .modal .actions [data-a="1"]') || {}).classList && q('.modal-back .modal .actions [data-a="1"]').classList.contains('danger');
+        q('.modal-back .modal .actions [data-a="0"]').click(); await sleep(240);
+        out.delCancelKept = realTiles().length === nBefore && realTiles().some((e) => e.dataset.tileId === delId);
+        realTiles()[delIdx].querySelector('[data-op="del"]').click();
+        await sleep(200);
+        await okConfirm();
+        await waitSp((sp) => sp.tiles.length === nBefore - 1 && !sp.tiles.some((x) => x.id === delId));
+        await waitDom(() => realTiles().length === nBefore - 1 && !q('#ntTiles .nt-tile[data-tile-id="' + delId + '"]'));
+        out.tileDeleted = { count: realTiles().length, stateLen: (await stateSp()).tiles.length };
+
+        // 8) delete from the free editor HUD: tile-add, music widget, clock panel
+        let bb = boxOf('tile-add').getBoundingClientRect(); let sx = bb.left + bb.width / 2, sy = bb.top + bb.height / 2;
+        boxOf('tile-add').dispatchEvent(pe('pointerdown', sx, sy, 21)); window.dispatchEvent(pe('pointerup', sx, sy, 21)); await sleep(180);
+        out.hudAdd = { del: !!q('#ntFreeHud [data-nte="obj-del"]'), shape: !!q('#ntFreeHud [data-nte="obj-shape"]') };
+        q('#ntFreeHud [data-nte="obj-del"]').click();
+        await waitSp((sp) => sp.showAddTile === false);
+        await waitDom(() => !q('#ntTiles .nt-tile-add'));
+        out.addTileGone = !q('#ntTiles .nt-tile-add') && q('#ntEditBar [data-block="showAddTile"]').getAttribute('aria-pressed') === 'false';
+        bb = boxOf('music').getBoundingClientRect(); sx = bb.left + bb.width / 2; sy = bb.top + bb.height / 2;
+        boxOf('music').dispatchEvent(pe('pointerdown', sx, sy, 22)); window.dispatchEvent(pe('pointerup', sx, sy, 22)); await sleep(180);
+        out.hudMusic = { del: !!q('#ntFreeHud [data-nte="obj-del"]'), shape: !!q('#ntFreeHud [data-nte="obj-shape"]') };
+        q('#ntFreeHud [data-nte="obj-del"]').click();
+        await waitSp((sp) => sp.showMusic === false);
+        await waitDom(() => q('#ntWMusic').hidden === true);
+        out.musicGone = { hidden: q('#ntWMusic').hidden, pressed: q('#ntEditBar [data-block="showMusic"]').getAttribute('aria-pressed'), boxGone: !boxOf('music') };
+        bb = boxOf('clock').getBoundingClientRect(); sx = bb.left + bb.width / 2; sy = bb.top + bb.height / 2;
+        boxOf('clock').dispatchEvent(pe('pointerdown', sx, sy, 23)); window.dispatchEvent(pe('pointerup', sx, sy, 23)); await sleep(180);
+        q('#ntFreeHud [data-nte="obj-del"]').click();
+        await waitSp((sp) => sp.showClock === false && sp.showDate === false && sp.showWeather === false);
+        await waitDom(() => q('#ntHero').hidden === true);
+        out.clockGone = { heroHidden: q('#ntHero').hidden, clockPressed: q('#ntEditBar [data-block="showClock"]').getAttribute('aria-pressed'), panelBoxes: ['clock', 'greet', 'date', 'weekday', 'weather'].filter((k) => !!boxOf(k)).length };
+        for (const b of ['showClock', 'showDate', 'showWeather', 'showMusic', 'showAddTile']) q('#ntEditBar [data-block="' + b + '"]').click();
+        await waitSp((sp) => sp.showClock !== false && sp.showDate !== false && sp.showWeather !== false && sp.showMusic !== false && sp.showAddTile !== false);
+        await waitDom(() => q('#ntHero').hidden === false && q('#ntWMusic').hidden === false && !!q('#ntTiles .nt-tile-add') && !!boxOf('music') && !!boxOf('clock'));
+        out.restored = { hero: !q('#ntHero').hidden, music: !q('#ntWMusic').hidden, addTile: !!q('#ntTiles .nt-tile-add'), clockBox: !!boxOf('clock'), musicBox: !!boxOf('music'), togglesOn: qa('#ntEditBar [data-nte="block"].on').length };
+
+        // 9) HUD per-tile controls: obj-size and obj-shape cycle the selected tile, obj-del deletes it with confirm
+        const tEl = realTiles()[0]; const targetId = tEl.dataset.tileId; const n2 = realTiles().length; const key = 'tile:' + targetId;
+        bb = boxOf(key).getBoundingClientRect(); sx = bb.left + bb.width / 2; sy = bb.top + bb.height / 2;
+        boxOf(key).dispatchEvent(pe('pointerdown', sx, sy, 24)); window.dispatchEvent(pe('pointerup', sx, sy, 24)); await sleep(200);
+        out.objHud = { shapeBtn: !!q('#ntFreeHud [data-nte="obj-shape"]'), sizeBtn: !!q('#ntFreeHud [data-nte="obj-size"]'), delBtn: !!q('#ntFreeHud [data-nte="obj-del"]'), shapeText: ((q('#ntFreeHud [data-nte="obj-shape"]') || {}).textContent || '').trim() };
+        const sizeBefore = tEl.dataset.size; const shapeBefore = tEl.dataset.shape;
+        q('#ntFreeHud [data-nte="obj-size"]').click();
+        await waitSp((sp) => { const x = sp.tiles.find((t) => t.id === targetId); return !!x && x.size !== sizeBefore; });
+        await waitDom(() => q('#ntTiles .nt-tile[data-tile-id="' + targetId + '"]').dataset.size !== sizeBefore);
+        out.objSize = { before: sizeBefore, after: q('#ntTiles .nt-tile[data-tile-id="' + targetId + '"]').dataset.size };
+        const shapeDom = () => q('#ntTiles .nt-tile[data-tile-id="' + targetId + '"]');
+        q('#ntFreeHud [data-nte="obj-shape"]').click();
+        await waitDom(() => { const e = shapeDom(); return !!e && e.dataset.shape !== shapeBefore; });
+        const midShape = shapeDom().dataset.shape;
+        // Cycle on: pill -> cut, then back to the global round: the tile drops its own silhouette and follows global again.
+        q('#ntFreeHud [data-nte="obj-shape"]').click();
+        await waitDom(() => shapeDom().dataset.shape !== midShape);
+        const thirdShape = shapeDom().dataset.shape;
+        q('#ntFreeHud [data-nte="obj-shape"]').click();
+        await waitDom(() => shapeDom().dataset.shape === 'round');
+        await waitSp((sp) => { const x = sp.tiles.find((t) => t.id === targetId); return !!x && x.shape === ''; });
+        out.objShape = { before: shapeBefore, mid: midShape, third: thirdShape, after: shapeDom().dataset.shape, own: (await stateSp()).tiles.find((t) => t.id === targetId).shape };
+        q('#ntFreeHud [data-nte="obj-del"]').click(); await sleep(200);
+        out.objDelDialog = !!q('.modal-back .modal .actions [data-a="1"]');
+        await okConfirm();
+        await waitSp((sp) => sp.tiles.length === n2 - 1 && !sp.tiles.some((x) => x.id === targetId));
+        await waitDom(() => realTiles().length === n2 - 1);
+        out.objDeleted = realTiles().length === n2 - 1;
+
+        // 10) close edit mode; appearance must already be live and persisted for the next load
+        q('#ntEditBar [data-nte="done"]').click(); await sleep(280);
+        out.afterDone = { editing: q('#nt').classList.contains('nt-editing'), hostShape: q('#ntTiles').dataset.shape, firstShape: tile0().dataset.shape, heroShape: q('#ntHero').dataset.shape, heroScale: q('#ntHero').style.getPropertyValue('--panel-scale') };
+        const spEnd = await stateSp();
+        out.persisted = { tileShape: spEnd.tileShape, tileSize: spEnd.tileSize, panelShape: spEnd.panelShape, panelSize: spEnd.panelSize, showSearch: spEnd.showSearch, showMusic: spEnd.showMusic, showAddTile: spEnd.showAddTile, tiles: spEnd.tiles.length };
+        return out;
+      })()`);
+      assert.equal(r.editing, true);
+      for (const k of ['tile-shape', 'tile-size-dec', 'tile-size-inc', 'panel-shape', 'panel-size-dec', 'panel-size-inc', 'block', 'reset', 'done']) assert.ok(r.editControls.includes(k), 'edit bar missing control ' + k);
+      assert.equal(r.tileShapeRound.host, 'round'); assert.equal(r.tileShapeRound.label, 'Скруглённая');
+      assert.ok(r.tileShapeRound.cls.includes('shape-round'));
+      assert.equal(r.globalTilesRound, true, 'every tile without its own shape follows the global tile shape');
+      assert.equal(r.tileSize.val, '110%');
+      assert.equal(r.tileSize.ts, '1.1');
+      assert.ok(r.tileSize.h1 > r.tileSize.h0 + 5, `tile height must grow with global size (${r.tileSize.h0} -> ${r.tileSize.h1})`);
+      assert.equal(r.tileOwnShape.first, 'square', 'first tile keeps its own silhouette');
+      assert.equal(r.tileOwnShape.second, 'round', 'other tiles still follow the global shape');
+      assert.equal(r.tileOwnShape.stateShape, 'square');
+      assert.match(r.tileOwnShape.title, /Прямоугольная/);
+      assert.equal(r.tileSizeBefore, 'm');
+      assert.equal(r.tileSizeL.size, 'l'); assert.match(r.tileSizeL.title, /Большая/);
+      assert.ok(r.tileSizeL.w > r.tileSizeBeforeW * 1.6, `large tile must span two columns (${r.tileSizeBeforeW} -> ${r.tileSizeL.w})`);
+      assert.equal(r.tileSizeS.size, 's'); assert.match(r.tileSizeS.title, /Маленькая/);
+      assert.ok(r.tileSizeS.w < r.tileSizeBeforeW * 1.6, 'small tile returns to a single column');
+      assert.ok(r.panelShape.cls.includes('shape-pill')); assert.equal(r.panelShape.data, 'pill'); assert.equal(r.panelShape.label, 'Капсула');
+      assert.ok(parseInt(r.panelShape.pillRadius, 10) >= 900, 'pill panel must have a stadium radius: ' + r.panelShape.pillRadius);
+      assert.equal(r.panelSize.val, '110%'); assert.equal(r.panelSize.scale, '1.1');
+      assert.ok(r.panelSize.h1 > r.panelSize.h0 + 4, `panel height must grow with panel size (${r.panelSize.h0} -> ${r.panelSize.h1})`);
+      assert.ok(r.panelSize.f1 > r.panelSize.f0 + 2, `clock text must scale with panel size (${r.panelSize.f0} -> ${r.panelSize.f1})`);
+      assert.deepEqual(r.searchHidden, { hidden: true, pressed: 'false', boxGone: true });
+      assert.equal(r.searchBack, true);
+      assert.equal(r.delDialog, true, 'deleting a tile must ask for confirmation');
+      assert.equal(r.delDialogDanger, true);
+      assert.equal(r.delCancelKept, true, 'cancel must keep the tile');
+      assert.equal(r.tileDeleted.count, 10, 'one of the 11 default tiles must be removed'); assert.equal(r.tileDeleted.stateLen, 10);
+      assert.deepEqual(r.hudAdd, { del: true, shape: false });
+      assert.equal(r.addTileGone, true, 'deleting the add tile hides the button and flips its block off');
+      assert.deepEqual(r.hudMusic, { del: true, shape: false });
+      assert.deepEqual(r.musicGone, { hidden: true, pressed: 'false', boxGone: true });
+      assert.equal(r.clockGone.heroHidden, true); assert.equal(r.clockGone.clockPressed, 'false'); assert.equal(r.clockGone.panelBoxes, 0);
+      assert.equal(r.restored.hero, true); assert.equal(r.restored.music, true); assert.equal(r.restored.addTile, true); assert.equal(r.restored.clockBox, true); assert.equal(r.restored.musicBox, true);
+      assert.equal(r.restored.togglesOn, 9, 'all nine block toggles are on again');
+      assert.deepEqual(r.objHud.shapeBtn, true); assert.equal(r.objHud.sizeBtn, true); assert.equal(r.objHud.delBtn, true);
+      assert.ok(r.objHud.shapeText.length > 0, 'shape button shows the current silhouette name');
+      assert.deepEqual(r.objSize, { before: 's', after: 'm' });
+      assert.equal(r.objShape.before, 'square');
+      assert.equal(r.objShape.mid, 'pill', 'obj-shape cycles square -> pill');
+      assert.equal(r.objShape.third, 'cut', 'obj-shape cycles pill -> cut');
+      assert.equal(r.objShape.after, 'round', 'obj-shape cycles cut -> global round');
+      assert.equal(r.objShape.own, '', 'landing on the global shape stores an empty override so the tile follows future global changes');
+      assert.equal(r.objDelDialog, true, 'HUD delete on a tile must ask for confirmation');
+      assert.equal(r.objDeleted, true);
+      assert.equal(r.afterDone.editing, false);
+      assert.equal(r.afterDone.hostShape, 'round'); assert.equal(r.afterDone.firstShape, 'round'); assert.equal(r.afterDone.heroShape, 'pill'); assert.equal(r.afterDone.heroScale, '1.1');
+      assert.equal(r.persisted.tileShape, 'round'); assert.equal(r.persisted.tileSize, 110); assert.equal(r.persisted.panelShape, 'pill'); assert.equal(r.persisted.panelSize, 110);
+      assert.equal(r.persisted.showSearch, true); assert.equal(r.persisted.showMusic, true); assert.equal(r.persisted.showAddTile, true); assert.equal(r.persisted.tiles, 9);
+      assert.deepEqual(logs, []);
+    });
+
+    await check('newtab appearance survives reload; settings Start page card edits and resets it', async () => {
+      await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 10`, 12000);
+      const live = await evaluate(`(() => { const t = document.querySelector('#ntTiles .nt-tile:not(.nt-tile-add)'); const h = document.getElementById('ntHero'); return { cls: t.className, size: t.dataset.size, hostShape: document.getElementById('ntTiles').dataset.shape, ts: getComputedStyle(document.getElementById('ntTiles')).getPropertyValue('--ts').trim(), hero: h.className, scale: h.style.getPropertyValue('--panel-scale'), add: !!document.querySelector('.nt-tile-add'), search: !document.getElementById('ntSearchWrap').hidden, music: !document.getElementById('ntWMusic').hidden }; })()`);
+      assert.ok(live.cls.includes('shape-round') && live.cls.includes('size-m'), 'per-tile size and global-following shape must survive reload: ' + live.cls);
+      assert.equal(live.hostShape, 'round'); assert.equal(live.ts, '1.1');
+      assert.ok(live.hero.includes('shape-pill')); assert.equal(live.scale, '1.1');
+      assert.equal(live.add, true); assert.equal(live.search, true); assert.equal(live.music, true);
+
+      await navigate('pelix://settings/#start', `!!document.querySelector('.card')`, 12000);
+      const s = await evaluate(`(async () => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const rows = () => { const card = [...document.querySelectorAll('.card')].find((c) => /Блоки стартовой страницы/.test((c.querySelector('h2') || {}).textContent || '')); return card ? [...card.querySelectorAll('.setting')] : []; };
+        const row = (name) => rows().find((r) => ((r.querySelector('.name') || {}).textContent || '').trim() === name) || null;
+        const stateSp = async () => { const st = await window.pelix.call('state.get'); return st.state.settings.startPage || {}; };
+        const waitSp = async (fn, ms = 3500) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const sp = await stateSp(); if (fn(sp)) return sp; await sleep(80); } return await stateSp(); };
+        const out = {};
+        const card0 = [...document.querySelectorAll('.card')].find((c) => /Блоки стартовой страницы/.test((c.querySelector('h2') || {}).textContent || ''));
+        out.card = !!card0;
+        out.names = rows().map((r) => ((r.querySelector('.name') || {}).textContent || '').trim());
+        out.toggleCount = rows().filter((r) => r.querySelector('.switch input')).length;
+        out.note = (card0.querySelector('.note.mt8') || {}).textContent || '';
+        const setVal = (name, sel, v) => { const el = row(name).querySelector(sel); el.value = String(v); el.dispatchEvent(new Event('change', { bubbles: true })); };
+        setVal('Форма плиток', 'select', 'pill'); await waitSp((sp) => sp.tileShape === 'pill');
+        setVal('Размер плиток', 'input[type=range]', 120); await waitSp((sp) => sp.tileSize === 120);
+        setVal('Форма панели часов', 'select', 'round'); await waitSp((sp) => sp.panelShape === 'round');
+        setVal('Размер панели часов', 'input[type=range]', 90); await waitSp((sp) => sp.panelSize === 90);
+        const sw = row('Поиск').querySelector('.switch input'); sw.click(); await waitSp((sp) => sp.showSearch === false);
+        out.afterHide = (await stateSp()).showSearch === false;
+        const sw2 = row('Поиск').querySelector('.switch input'); sw2.click(); await waitSp((sp) => sp.showSearch === true);
+        out.afterShow = (await stateSp()).showSearch === true;
+        out.afterEdit = await stateSp();
+        const reset = () => { const card = [...document.querySelectorAll('.card')].find((c) => /Блоки стартовой страницы/.test((c.querySelector('h2') || {}).textContent || '')); return [...(card ? card.querySelectorAll('button.btn') : [])].find((b) => /Сбросить оформление/.test(b.textContent || '')) || null; };
+        out.resetBtn = !!reset();
+        reset().click();
+        await waitSp((sp) => sp.tileShape === 'cut' && sp.tileSize === 100 && sp.panelShape === 'cut' && sp.panelSize === 100);
+        await sleep(250);
+        out.afterReset = await stateSp();
+        out.tilesAfterReset = out.afterReset.tiles.length;
+        return out;
+      })()`);
+      assert.equal(s.card, true, 'Start page blocks card must render');
+      for (const nm of ['Часы', 'Дата', 'Погода', 'Пространства', 'Глаз и надпись PELIX', 'Поиск', 'Музыка', 'Верхняя панель', 'Кнопка «Добавить сайт»', 'Форма плиток', 'Размер плиток', 'Форма панели часов', 'Размер панели часов']) assert.ok(s.names.includes(nm), 'start page card missing row ' + nm + ' (rows: ' + s.names.join(' | ') + ')');
+      assert.equal(s.toggleCount, 9, 'nine visibility toggles');
+      assert.match(s.note, /Внешний вид стартовой страницы/);
+      assert.equal(s.afterHide, true); assert.equal(s.afterShow, true);
+      assert.equal(s.afterEdit.tileShape, 'pill'); assert.equal(s.afterEdit.tileSize, 120); assert.equal(s.afterEdit.panelShape, 'round'); assert.equal(s.afterEdit.panelSize, 90);
+      assert.equal(s.resetBtn, true, 'appearance reset button must exist');
+      assert.equal(s.afterReset.tileShape, 'cut'); assert.equal(s.afterReset.tileSize, 100); assert.equal(s.afterReset.panelShape, 'cut'); assert.equal(s.afterReset.panelSize, 100);
+      assert.equal(s.afterReset.showSearch, true);
+      assert.equal(s.tilesAfterReset, 9, 'resetting appearance must not restore deleted tiles');
+      await navigate('pelix://newtab/', `!!document.getElementById('ntNav') && document.querySelectorAll('.nt-tile').length === 10`, 12000);
+      const back = await evaluate(`(() => { const t = document.querySelector('#ntTiles .nt-tile:not(.nt-tile-add)'); const h = document.getElementById('ntHero'); return { cls: t.className, ts: document.getElementById('ntTiles').style.getPropertyValue('--ts'), hero: h.className, scale: h.style.getPropertyValue('--panel-scale') }; })()`);
+      assert.ok(back.cls.includes('shape-cut') && back.cls.includes('shape-round') === false, 'global reset returns tiles to the chamfered default: ' + back.cls);
+      assert.equal(back.ts, '1'); assert.equal(back.scale, '1'); assert.ok(back.hero.includes('shape-cut'));
       assert.deepEqual(logs, []);
     });
 

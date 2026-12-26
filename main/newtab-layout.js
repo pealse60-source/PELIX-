@@ -16,7 +16,78 @@ const FREE_MIN_SCALE = 0.4;
 const FREE_MAX_SCALE = 3;
 const FREE_MAX_OFFSET = 4000;
 const FREE_MAX_KEYS = 200;
-const FREE_KEY_RE = /^(top|clock|greet|date|weekday|weather|eye|wordmark|search|music|tile-add|tile:[A-Za-z0-9_-]{1,64})$/;
+// Group keys move and scale a whole block at once: every start-page tile, and the clock/weather panel.
+const GROUP_KEYS = ['tiles', 'panel'];
+const FREE_KEY_RE = /^(top|clock|greet|date|weekday|weather|eye|wordmark|search|music|tile-add|tiles|panel|tile:[A-Za-z0-9_-]{1,64})$/;
+// Start-page appearance: silhouettes of tiles/clock panel, global scale values and block visibility.
+const SHAPES = ['cut', 'round', 'square', 'pill'];
+const TILE_SIZES = ['s', 'm', 'l'];
+const TILE_SCALE_MIN = 70;
+const TILE_SCALE_MAX = 140;
+const PANEL_SCALE_MIN = 80;
+const PANEL_SCALE_MAX = 140;
+const APPEARANCE_KEYS = ['tileShape', 'tileSize', 'panelShape', 'panelSize', 'showAddTile', 'showBanner', 'showSearch', 'showMusic', 'showTop'];
+const APPEARANCE_PATHS = {
+  tileShape: 'startPage.tileShape', tileSize: 'startPage.tileSize',
+  panelShape: 'startPage.panelShape', panelSize: 'startPage.panelSize',
+  showAddTile: 'startPage.showAddTile', showBanner: 'startPage.showBanner', showSearch: 'startPage.showSearch',
+  showMusic: 'startPage.showMusic', showTop: 'startPage.showTop'
+};
+
+function clampRange(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+function clampTileScale(v, fallback = 100) { return clampRange(v, TILE_SCALE_MIN, TILE_SCALE_MAX, fallback); }
+function clampPanelScale(v, fallback = 100) { return clampRange(v, PANEL_SCALE_MIN, PANEL_SCALE_MAX, fallback); }
+function sanitizeShape(v, fallback = 'cut') { return SHAPES.indexOf(v) >= 0 ? v : fallback; }
+function nextShape(cur, dir = 1) {
+  const i = SHAPES.indexOf(cur);
+  const base = i >= 0 ? i : 0;
+  const len = SHAPES.length;
+  return SHAPES[(((base + (dir >= 0 ? 1 : -1)) % len) + len) % len];
+}
+function nextTileSize(cur, dir = 1) {
+  const i = TILE_SIZES.indexOf(cur);
+  const base = i >= 0 ? i : 1;
+  const len = TILE_SIZES.length;
+  return TILE_SIZES[(((base + (dir >= 0 ? 1 : -1)) % len) + len) % len];
+}
+/** Normalize any raw appearance object into the full set (defaults: cut/100%, every block visible). */
+function sanitizeAppearance(raw) {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    tileShape: sanitizeShape(r.tileShape, 'cut'),
+    tileSize: clampTileScale(r.tileSize, 100),
+    panelShape: sanitizeShape(r.panelShape, 'cut'),
+    panelSize: clampPanelScale(r.panelSize, 100),
+    showAddTile: r.showAddTile !== false,
+    showBanner: r.showBanner !== false,
+    showSearch: r.showSearch !== false,
+    showMusic: r.showMusic !== false,
+    showTop: r.showTop !== false
+  };
+}
+const DEFAULT_APPEARANCE = sanitizeAppearance({});
+
+function readAppearance(settings) {
+  const raw = {};
+  for (const key of APPEARANCE_KEYS) raw[key] = settings.get(APPEARANCE_PATHS[key]);
+  return sanitizeAppearance(raw);
+}
+
+/** Apply a partial appearance patch { tileShape?, tileSize?, panelShape?, panelSize?, show*?, reset? }. */
+function saveAppearance(ctx, payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const cur = readAppearance(ctx.settings);
+  const next = p.reset === true ? Object.assign({}, DEFAULT_APPEARANCE) : sanitizeAppearance(Object.assign({}, cur, p));
+  const s = ctx.settings;
+  for (const key of APPEARANCE_KEYS) {
+    if (cur[key] !== next[key]) s.set(APPEARANCE_PATHS[key], next[key], { immediate: true });
+  }
+  return next;
+}
 
 /** Clamp free-layout values: integer pixel offsets and a uniform scale 0.4..3. */
 function sanitizeFreeEntry(raw) {
@@ -145,6 +216,8 @@ function resetLayout(ctx) {
 
 module.exports = {
   MAIN_IDS, FOOT_IDS, ALL_IDS, DEFAULT_MAIN, DEFAULT_FOOT, MIN_SIZE, MAX_SIZE, DEFAULT_SIZE, LAYOUT_VERSION,
-  FREE_MIN_SCALE, FREE_MAX_SCALE, FREE_MAX_OFFSET, FREE_MAX_KEYS, FREE_KEY_RE,
+  FREE_MIN_SCALE, FREE_MAX_SCALE, FREE_MAX_OFFSET, FREE_MAX_KEYS, FREE_KEY_RE, GROUP_KEYS,
+  SHAPES, TILE_SIZES, TILE_SCALE_MIN, TILE_SCALE_MAX, PANEL_SCALE_MIN, PANEL_SCALE_MAX, APPEARANCE_KEYS, APPEARANCE_PATHS, DEFAULT_APPEARANCE,
+  clampRange, clampTileScale, clampPanelScale, sanitizeShape, nextShape, nextTileSize, sanitizeAppearance, readAppearance, saveAppearance,
   clampSize, sanitizeList, sanitizeSizes, sanitizeFreeEntry, sanitizeFree, normalizeLayout, readLayout, saveLayout, resetLayout
 };

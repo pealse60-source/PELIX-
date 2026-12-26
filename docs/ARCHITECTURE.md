@@ -54,7 +54,8 @@ Popover получает данные через IPC и возвращает в�
 - `profiles\<id>\profile.json` — метаданные.
 - `profiles\<id>\settings.json` — все настройки.
 - `profiles\<id>\bookmarks.json`, `history.json`, `downloads.json`, `passwords.json`, `session.json`, `stats.json`, `media\`, `backups\`, `filters\`, `extensions\`.
-- `Partitions\profile-<id>\` — Chromium-хранилище профиля; `Partitions\private-<uuid>\` — временное для приватных окон с расширениями (удаляется).
+- `Partitions\profile-<id>\` — Chromium-хранилище профиля; `Partitions\profile-<id>-ws-<wsId>\` — отдельное хранилище пространства (свои куки, входы, кеш); `Partitions\private-<uuid>\` — временное для приватных окон с расширениями (удаляется).
+- Пространство = отдельная сессия Chromium. Вкладка получает сессию своего пространства (`ctx.sessionForWorkspace`), поэтому вход на сайте в одном пространстве не виден в другом. Пространство `default` («Основное») остаётся в старой сессии профиля, чтобы прежние входы не потерялись. При удалении пространства его сессия и папка `Partitions\profile-<id>-ws-<wsId>\` очищаются.
 - `logs\main.log` — локальный ротируемый лог (2×2 МБ).
 
 Все JSON пишутся атомарно (`*.tmp` + rename). Сессия сохраняется с дебаунсом и периодически; бэкапы — каждые N минут (по умолчанию 5), ротация 12 копий; ручной бэкап и восстановление.

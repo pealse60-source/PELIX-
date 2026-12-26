@@ -74,6 +74,12 @@ class BrowserWindowController {
     this._bindWindow();
   }
 
+  /** Site data belongs to the workspace: each one has its own cookies, logins and cache. */
+  sessionForWorkspace(wsId) {
+    if (this.privateEnv) return this.privateEnv.ses;
+    try { return this.ctx.sessionForWorkspace(wsId); } catch (_) { return this.ctx.session; }
+  }
+
   _createViews() {
     const mk = (url, { transparent = false } = {}) => {
       const view = new WebContentsView({

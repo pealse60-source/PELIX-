@@ -10,7 +10,10 @@ const { log } = require('./logger');
 
 const WEATHER_TTL_MS = 30 * 60 * 1000;
 const TRANSLATE_ENDPOINT = 'https://translate.googleapis.com/translate_a/t';
+// Google often answers 429 on the gtx endpoint; the Chrome extension endpoint accepts GET and still works.
+const TRANSLATE_FALLBACK_ENDPOINT = 'https://clients5.google.com/translate_a/t';
 const TRANSLATE_TIMEOUT_MS = 20000;
+const TRANSLATE_PRIMARY_COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_BATCH_ITEMS = 30;
 const MAX_BATCH_CHARS = 1400;
 
@@ -21,41 +24,66 @@ class Translator {
   constructor(ctx) {
     this.ctx = ctx;
     this.inflight = new Map(); // tabId → Promise
+    this.primaryBlockedUntil = 0;
   }
 
-  async _requestBatch(texts, target) {
-    const params = new URLSearchParams();
-    params.append('client', 'gtx');
-    params.append('sl', 'auto');
-    params.append('tl', target);
-    for (const text of texts) params.append('q', text);
+  async _fetchJson(url, init) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TRANSLATE_TIMEOUT_MS);
     try {
-      const res = await fetch(TRANSLATE_ENDPOINT, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PELIX/1.0'
-        },
-        body: params.toString()
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const list = Array.isArray(data) ? data : [data];
-      const out = list.map((item) => {
-        if (Array.isArray(item)) return String(item[0] === undefined ? '' : item[0]);
-        if (typeof item === 'string') return item;
-        if (item && typeof item === 'object' && item.trans) return String(item.trans);
-        return '';
-      });
-      if (out.length !== texts.length) throw new Error('unexpected response shape');
-      return out;
+      const res = await fetch(url, { ...init, signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PELIX/1.0', ...(init && init.headers) } });
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return await res.json();
     } catch (err) {
       if (err.name === 'AbortError') throw new Error('Сервис перевода не ответил вовремя');
       throw err;
     } finally { clearTimeout(timer); }
+  }
+
+  async _requestBatch(texts, target) {
+    const useFallback = Date.now() < this.primaryBlockedUntil;
+    if (!useFallback) {
+      try {
+        const params = new URLSearchParams();
+        params.append('client', 'gtx');
+        params.append('sl', 'auto');
+        params.append('tl', target);
+        for (const text of texts) params.append('q', text);
+        const data = await this._fetchJson(TRANSLATE_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: params.toString()
+        });
+        return this._parseBatch(data, texts.length);
+      } catch (err) {
+        // 429 (too many requests) or a broken answer: remember it and use the working endpoint.
+        if (err.status === 429 || err.status === 403 || err.status === 503) this.primaryBlockedUntil = Date.now() + TRANSLATE_PRIMARY_COOLDOWN_MS;
+        else throw err;
+      }
+    }
+    const params = new URLSearchParams();
+    params.append('client', 'dict-chrome-ex');
+    params.append('sl', 'auto');
+    params.append('tl', target);
+    for (const text of texts) params.append('q', text);
+    const data = await this._fetchJson(`${TRANSLATE_FALLBACK_ENDPOINT}?${params.toString()}`, { method: 'GET' });
+    return this._parseBatch(data, texts.length);
+  }
+
+  _parseBatch(data, expected) {
+    const list = Array.isArray(data) ? data : [data];
+    const out = list.map((item) => {
+      if (Array.isArray(item)) return String(item[0] === undefined ? '' : item[0]);
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && item.trans) return String(item.trans);
+      return '';
+    });
+    if (out.length !== expected) throw new Error('unexpected response shape');
+    return out;
   }
 
   /** Translate an array of strings in batches. Returns array of translated strings. */
@@ -75,10 +103,11 @@ class Translator {
     for (const batch of batches) {
       try {
         let translated = null;
-        for (let attempt = 0; attempt < 2 && !translated; attempt++) {
+        for (let attempt = 0; attempt < 3 && !translated; attempt++) {
           try { translated = await this._requestBatch(batch.map((b) => b.text), target); }
-          catch (err) { lastError = err; if (attempt === 0) await delay(350); }
+          catch (err) { lastError = err; if (attempt < 2) await delay(500 * (attempt + 1)); }
         }
+        if (batches.length > 1) await delay(120);
         if (!translated) { failed += batch.length; continue; }
         batch.forEach((b, i) => { result[b.idx] = translated[i]; });
       } catch (err) { failed += batch.length; lastError = err; }

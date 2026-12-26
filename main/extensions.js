@@ -283,6 +283,7 @@ class ExtensionManager extends EventEmitter {
   async _finishInstall(record) {
     const res = await this.loadRecord(record);
     if (!res.ok) record.enabled = false;
+    if (record.enabled) this._loadIntoWorkspaces(record);
     this.store.data.installed.push(record);
     this._save();
     return { ok: true, record: { ...record, loaded: res.ok, loadError: res.error || '' } };
@@ -344,6 +345,7 @@ class ExtensionManager extends EventEmitter {
     if (!record) throw new Error('Расширение не найдено');
     record.enabled = true;
     const res = await this.loadRecord(record);
+    if (res.ok) this._loadIntoWorkspaces(record);
     this._save();
     return { ok: true, loaded: res.ok, error: res.error || '' };
   }
@@ -440,6 +442,15 @@ class ExtensionManager extends EventEmitter {
 
   getPrivateAllowedRecords() {
     return this.installed.filter((r) => r.enabled && r.privateAllowed && this.runtime.has(r.id));
+  }
+
+  /** Load an enabled extension into every workspace session that already exists. */
+  _loadIntoWorkspaces(record) {
+    try {
+      const sessions = this.ctx.workspaceSessions;
+      if (!sessions || !record || !record.enabled) return;
+      for (const ses of sessions.values()) this.loadIntoSession(record, ses);
+    } catch (_) {}
   }
 
   async loadIntoSession(record, ses) {

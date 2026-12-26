@@ -20,7 +20,25 @@
     ['showClock', 'settings.showClock'],
     ['showDate', 'settings.showDate'],
     ['showWeather', 'settings.showWeather'],
-    ['showWorkspaces', 'settings.showWorkspaces']
+    ['showWorkspaces', 'settings.showWorkspaces'],
+    ['showBanner', 'newtab.blockBanner'],
+    ['showSearch', 'newtab.blockSearch'],
+    ['showMusic', 'newtab.blockMusic'],
+    ['showTop', 'newtab.blockTop'],
+    ['showAddTile', 'newtab.blockAddTile']
+  ];
+  // Free-editor objects that can be deleted: their key maps to the visibility switch that hides them.
+  const OBJECT_BLOCK = {
+    top: 'showTop', clock: 'showClock', greet: 'showClock', date: 'showDate', weekday: 'showDate', weather: 'showWeather',
+    eye: 'showBanner', wordmark: 'showBanner', search: 'showSearch', music: 'showMusic', 'tile-add': 'showAddTile'
+  };
+  const PANEL_KEYS = ['clock', 'greet', 'date', 'weekday', 'weather'];
+  const GROUP_KEYS = ['tiles', 'panel'];
+  // Whole-block handles: every tile in the grid and the clock/weather panel. Their transform sits on the
+  // container, so all members move and scale together, while each member keeps its own free transform.
+  const FREE_GROUPS = [
+    ['tiles', '#ntTiles', 'freeLabelTiles'],
+    ['panel', '#ntHero', 'freeLabelPanel']
   ];
   const FREE_FIXED = [
     ['top', '#ntTop', 'freeLabelTop'],
@@ -97,22 +115,88 @@
   }
 
   // ── Eye cursor tracking (lerped CSS vars read by the eye layers in internal.css) ──
-  const EYE = { tx: 0, ty: 0, x: 0, y: 0, raf: 0, bound: false };
+  // Two speeds: the outer tilt/rings lag slightly behind the cursor (--ex/--ey) while the iris and
+  // glint dart ahead of it (--ix/--iy) like a real gaze; when the pointer rests, the eye slowly
+  // looks around on its own and comes back to life the moment the cursor moves again.
+  const EYE = { tx: 0, ty: 0, x: 0, y: 0, ix: 0, iy: 0, raf: 0, bound: false, lastMove: 0, lastStep: 0, wake: 0,
+    vx: 0, vy: 0, lastT: 0, mx: 0, my: 0, microAt: 0 };
+  const EYE_LEAD = 0.09;      // gaze anticipates a moving cursor a little, like smooth pursuit
+  const EYE_MICRO = 0.045;    // micro-saccades keep the gaze alive while it holds a point
+  const EYE_IDLE_MS = 1600;
   function applyEye() {
     const eye = $('ntEye');
     const nt = $('nt');
     const ex = EYE.x.toFixed(4), ey = EYE.y.toFixed(4);
-    if (eye) { setVar(eye, '--ex', ex); setVar(eye, '--ey', ey); }
-    if (nt) { setVar(nt, '--px', ex); setVar(nt, '--py', ey); }
+    const ix = EYE.ix.toFixed(4), iy = EYE.iy.toFixed(4);
+    const look = Math.min(1, Math.hypot(EYE.ix, EYE.iy)).toFixed(3);
+    if (eye) {
+      setVar(eye, '--ex', ex); setVar(eye, '--ey', ey);
+      setVar(eye, '--ix', ix); setVar(eye, '--iy', iy);
+      setVar(eye, '--look', look);
+    }
+    if (nt) { setVar(nt, '--px', ix); setVar(nt, '--py', iy); }
   }
-  function eyeStep() {
+  function eyeWakeLater() {
+    if (EYE.wake) return;
+    const tick = () => {
+      EYE.wake = 0;
+      if (document.hidden || !motionAllowed()) return;
+      const idleFor = performance.now() - (EYE.lastMove || 0);
+      if (idleFor < EYE_IDLE_MS + 150) { EYE.wake = setTimeout(tick, Math.max(60, EYE_IDLE_MS + 150 - idleFor)); return; }
+      if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
+    };
+    EYE.wake = setTimeout(tick, EYE_IDLE_MS + 150);
+  }
+  function eyeStep(now) {
     EYE.raf = 0;
-    const dx = EYE.tx - EYE.x, dy = EYE.ty - EYE.y;
-    EYE.x += dx * 0.18; EYE.y += dy * 0.18;
-    const done = Math.abs(dx) < 0.0015 && Math.abs(dy) < 0.0015;
-    if (done) { EYE.x = EYE.tx; EYE.y = EYE.ty; }
+    if (!motionAllowed()) {
+      EYE.x = EYE.y = EYE.ix = EYE.iy = EYE.tx = EYE.ty = 0;
+      applyEye();
+      return;
+    }
+    const time = typeof now === 'number' ? now : performance.now();
+    const idleFor = Math.max(0, time - (EYE.lastMove || 0));
+    const drifting = idleFor > EYE_IDLE_MS;
+    // Idle wandering barely moves the gaze: ~22 fps is plenty and saves battery.
+    if (drifting && EYE.lastStep && time - EYE.lastStep < 45) { EYE.raf = requestAnimationFrame(eyeStep); return; }
+    EYE.lastStep = time;
+    let gx = EYE.tx, gy = EYE.ty;
+    if (drifting) {
+      const k = Math.min(1, (idleFor - EYE_IDLE_MS) / 1500);
+      gx = EYE.tx * (1 - k * 0.5) + (Math.sin(time / 2100) * 0.26 + Math.sin(time / 4700) * 0.1) * k;
+      gy = EYE.ty * (1 - k * 0.5) + (Math.cos(time / 1700) * 0.18 + Math.sin(time / 3900) * 0.08) * k;
+      gx = Math.max(-1, Math.min(1, gx)); gy = Math.max(-1, Math.min(1, gy));
+    }
+    if (!drifting) {
+      // Pursuit speed fades when the cursor stops, so the gaze settles exactly on the point.
+      EYE.vx *= 0.88; EYE.vy *= 0.88;
+      // Real eyes look at a point, then jump to it: a fast saccade for a far target, a soft settle near it.
+      // A small random offset every 1.4–3 s mimics the micro-saccades of a resting eye.
+      if (time > EYE.microAt) {
+        EYE.mx = (Math.random() * 2 - 1) * EYE_MICRO;
+        EYE.my = (Math.random() * 2 - 1) * EYE_MICRO * 0.7;
+        EYE.microAt = time + 1400 + Math.random() * 1600;
+      }
+      const leadX = Math.max(-0.25, Math.min(0.25, EYE.vx * EYE_LEAD));
+      const leadY = Math.max(-0.25, Math.min(0.25, EYE.vy * EYE_LEAD));
+      gx = Math.max(-1, Math.min(1, gx + leadX + EYE.mx));
+      gy = Math.max(-1, Math.min(1, gy + leadY + EYE.my));
+    }
+    const dx = gx - EYE.x, dy = gy - EYE.y;
+    const idx = gx - EYE.ix, idy = gy - EYE.iy;
+    const far = Math.hypot(dx, dy) > 0.28;
+    const outerK = far ? 0.3 : 0.11;
+    const irisK = far ? 0.48 : 0.14;
+    EYE.x += dx * outerK; EYE.y += dy * (outerK + 0.01);
+    EYE.ix += idx * irisK; EYE.iy += idy * (irisK - 0.02);
+    const done = !drifting && Math.abs(dx) < 0.0015 && Math.abs(dy) < 0.0015 && Math.abs(idx) < 0.0015 && Math.abs(idy) < 0.0015;
+    if (done) { EYE.x = gx; EYE.y = gy; EYE.ix = gx; EYE.iy = gy; }
     applyEye();
     if (!done) EYE.raf = requestAnimationFrame(eyeStep);
+    else eyeWakeLater();
+  }
+  function eyeKick() {
+    if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
   }
   function eyeTarget(e) {
     const eye = $('ntEye');
@@ -124,11 +208,23 @@
     const reach = Math.max(170, Math.min(window.innerWidth, window.innerHeight) * 0.42);
     EYE.tx = Math.max(-1, Math.min(1, ((e.clientX - cx) / reach) * 1.65));
     EYE.ty = Math.max(-1, Math.min(1, ((e.clientY - cy) / reach) * 1.65));
-    if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
+    // Cursor speed (px/ms) feeds the pursuit lead so fast moves are met, not chased.
+    const now = performance.now();
+    if (EYE.hasLast && EYE.lastT) {
+      const dt = Math.max(8, now - EYE.lastT);
+      EYE.vx = EYE.vx * 0.55 + ((e.clientX - EYE.lx) / dt) * 0.45;
+      EYE.vy = EYE.vy * 0.55 + ((e.clientY - EYE.ly) / dt) * 0.45;
+    }
+    EYE.lx = e.clientX; EYE.ly = e.clientY; EYE.hasLast = true;
+    EYE.lastT = now;
+    EYE.lastMove = performance.now();
+    eyeWakeLater();
+    eyeKick();
   }
   function eyeReset() {
-    EYE.tx = 0; EYE.ty = 0;
-    if (!EYE.raf) EYE.raf = requestAnimationFrame(eyeStep);
+    EYE.tx = 0; EYE.ty = 0; EYE.vx = 0; EYE.vy = 0; EYE.mx = 0; EYE.my = 0;
+    EYE.lastMove = performance.now();
+    if (motionAllowed()) { eyeWakeLater(); eyeKick(); }
   }
   function bindEyeTracking() {
     if (!EYE.bound) {
@@ -139,10 +235,24 @@
       }, { passive: true });
       // Also follow the cursor after scrolling or when the page appears under a resting pointer.
       document.addEventListener('pointerover', (e) => { if (motionAllowed() && e && typeof e.clientX === 'number') eyeTarget(e); }, { passive: true });
+      document.addEventListener('pointerdown', (e) => { if (motionAllowed() && e && typeof e.clientX === 'number') eyeTarget(e); }, { passive: true });
+      // Scrolling content under a still pointer changes what the eye should look at; re-aim at the
+      // last known pointer position so the gaze stays truthful.
+      document.addEventListener('scroll', () => {
+        if (!motionAllowed() || !EYE.hasLast) return;
+        eyeTarget({ clientX: EYE.lx, clientY: EYE.ly });
+      }, { capture: true, passive: true });
       document.documentElement.addEventListener('pointerleave', () => { if (motionAllowed()) eyeReset(); });
       window.addEventListener('blur', () => { if (motionAllowed()) eyeReset(); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        if (motionAllowed()) { if (!EYE.raf) { EYE.raf = requestAnimationFrame(eyeStep); } }
+      });
     }
-    if (!motionAllowed()) { EYE.x = 0; EYE.y = 0; EYE.tx = 0; EYE.ty = 0; }
+    if (!motionAllowed()) {
+      if (EYE.wake) { clearTimeout(EYE.wake); EYE.wake = 0; }
+      EYE.x = 0; EYE.y = 0; EYE.ix = 0; EYE.iy = 0; EYE.tx = 0; EYE.ty = 0;
+    }
     applyEye();
   }
 
@@ -183,8 +293,8 @@
     if (S.video && S.video.el) { try { S.video.el.pause(); S.video.el.removeAttribute('src'); S.video.el.load(); } catch (_) {} if (S.video.el.parentNode) S.video.el.parentNode.removeChild(S.video.el); }
     S.video = null;
   }
-  function ensureLive(bg, scene, fps) {
-    const key = `${scene}:${fps}`;
+  function ensureLive(bg, scene, fps, tint) {
+    const key = `${scene}:${fps}:${tint || ''}`;
     const host = window.PGLiveWall;
     if (!host) return null;
     if (!S.live || S.live.key !== key) {
@@ -192,7 +302,9 @@
       const canvas = document.createElement('canvas');
       canvas.className = 'nt-live'; canvas.setAttribute('aria-hidden', 'true');
       bg.appendChild(canvas);
-      S.live = { key, canvas, pl: host.player(canvas, scene, { fps }) };
+      S.live = { key, canvas, pl: host.player(canvas, scene, { fps, tint }) };
+    } else if (S.live.pl && typeof S.live.pl.setTint === 'function') {
+      S.live.pl.setTint(tint);
     }
     return S.live;
   }
@@ -212,7 +324,8 @@
     }
     if (spec && spec.live) {
       const fps = w.fps === 60 ? 60 : 30;
-      const live = ensureLive(bg, spec.scene, fps);
+      const tint = (typeof w.tint === 'string' && w.tint) ? w.tint : ((s.theme && s.theme.accent) || '#ff2a3d');
+      const live = ensureLive(bg, spec.scene, fps, tint);
       if (live) live.pl.setFps(fps);
       bg.classList.add('on');
       document.body.classList.remove('nt-plain');
@@ -299,6 +412,144 @@
   function ntCommit(patch) {
     return saveNtLayout(patch).then((lay) => { if (!lay && S.state) { renderNav(); renderNtEditBar(); } return lay; });
   }
+
+  // ── Start-page appearance: silhouettes & global sizes of tiles / clock panel, block visibility ──
+  function appearance() {
+    const sp = settings().startPage || {};
+    return NM.sanitizeAppearance({
+      tileShape: sp.tileShape, tileSize: sp.tileSize, panelShape: sp.panelShape, panelSize: sp.panelSize,
+      showAddTile: sp.showAddTile, showBanner: sp.showBanner, showSearch: sp.showSearch, showMusic: sp.showMusic, showTop: sp.showTop
+    });
+  }
+  function shapeClass(shape) { return `shape-${NM.sanitizeShape(shape)}`; }
+  function shapeName(shape) {
+    const s = NM.sanitizeShape(shape);
+    return t(`newtab.shape${s.charAt(0).toUpperCase()}${s.slice(1)}`);
+  }
+  function tileSizeName(size) {
+    const s = NM.TILE_SIZES.indexOf(size) >= 0 ? size : 'm';
+    return t(`newtab.tileSize${s.toUpperCase()}`);
+  }
+  function effectiveTileShape(tile, ap) {
+    const fallback = NM.sanitizeShape(ap && ap.tileShape, 'cut');
+    const own = tile && tile.shape;
+    return own && NM.SHAPES.indexOf(own) >= 0 ? own : fallback;
+  }
+  function applyBlocks() {
+    const st = S.state; if (!st) return;
+    const sp = (st.settings && st.settings.startPage) || {};
+    const top = $('ntTop'); if (top) top.hidden = sp.showTop === false;
+    const sw = $('ntSearchWrap'); if (sw) sw.hidden = sp.showSearch === false;
+    const mus = $('ntWMusic'); if (mus) mus.hidden = sp.showMusic === false;
+    const hero = $('ntHero');
+    if (hero) {
+      const mods = (st.settings && st.settings.modules) || {};
+      const anyHero = sp.showClock !== false || sp.showDate !== false || (sp.showWeather !== false && !!mods.weather);
+      hero.hidden = !anyHero;
+    }
+  }
+  /** Re-render the given sections immediately and keep the onState signatures in sync (optimistic UI). */
+  function refreshSections(keys) {
+    if (!S.state) return;
+    applyBlocks();
+    const sigs = sectionSigs(S.state);
+    for (const key of keys || []) {
+      if (!(key in sigs)) continue;
+      SIGS[key] = sigs[key];
+      if (key === 'blocks') continue;
+      if (key === 'tiles' && S.dragIdx >= 0) continue;
+      renderSection(key, S.state);
+    }
+    applyBlocks();
+    applyFreeTransforms();
+    syncFreeLayer(true);
+    renderNtEditBar();
+  }
+  function applyAppearanceLocal(patch, reset) {
+    const st = S.state; if (!st) return NM.DEFAULT_APPEARANCE;
+    if (!st.settings) st.settings = {};
+    const sp = st.settings.startPage || (st.settings.startPage = {});
+    const raw = {};
+    for (const k of NM.APPEARANCE_KEYS) raw[k] = sp[k];
+    const cur = NM.sanitizeAppearance(raw);
+    const next = reset
+      ? NM.sanitizeAppearance(Object.assign({}, NM.DEFAULT_APPEARANCE, patch || {}))
+      : NM.sanitizeAppearance(Object.assign({}, cur, patch || {}));
+    for (const k of NM.APPEARANCE_KEYS) sp[k] = next[k];
+    return next;
+  }
+  /** Which sections need a rebuild for an appearance patch (blocks visibility is always synced by refreshSections). */
+  function sectionsForAppearance(patch, reset) {
+    if (reset) return ['hero', 'banner', 'tiles', 'top'];
+    const p = patch || {};
+    const out = [];
+    if ('panelShape' in p || 'panelSize' in p) out.push('hero');
+    if ('showBanner' in p) out.push('banner');
+    if ('tileShape' in p || 'tileSize' in p || 'showAddTile' in p) out.push('tiles');
+    if ('showTop' in p) out.push('top');
+    return out;
+  }
+  async function saveAppearance(patch, opts) {
+    const st = S.state; if (!st) return null;
+    const sp = st.settings.startPage || (st.settings.startPage = {});
+    const before = {};
+    for (const k of NM.APPEARANCE_KEYS) before[k] = sp[k];
+    const next = applyAppearanceLocal(patch, opts && opts.reset);
+    const keys = sectionsForAppearance(patch, opts && opts.reset);
+    refreshSections(keys);
+    const payload = Object.assign({}, patch || {});
+    if (opts && opts.reset) payload.reset = true;
+    let r = null;
+    try { r = await call('newtab.appearance', payload); } catch (_) { r = null; }
+    if (!r || !r.ok) {
+      const sp2 = (S.state && S.state.settings && S.state.settings.startPage) || {};
+      for (const k of NM.APPEARANCE_KEYS) { if (before[k] === undefined) delete sp2[k]; else sp2[k] = before[k]; }
+      refreshSections(sectionsForAppearance({}, true));
+      toastFail(r);
+      return null;
+    }
+    const saved = NM.sanitizeAppearance(r.appearance || next);
+    const st2 = S.state;
+    if (st2) {
+      const sp2 = st2.settings.startPage || (st2.settings.startPage = {});
+      let diff = false;
+      for (const k of NM.APPEARANCE_KEYS) { if (sp2[k] !== saved[k]) { sp2[k] = saved[k]; diff = true; } }
+      if (diff) refreshSections(sectionsForAppearance(patch, opts && opts.reset));
+      else { applyBlocks(); renderNtEditBar(); }
+    }
+    return saved;
+  }
+  async function setBlock(key, next) {
+    const st = S.state; if (!st) return false;
+    const sp = st.settings.startPage || (st.settings.startPage = {});
+    const prev = sp[key] !== false;
+    const value = !!next;
+    if (prev === value) return true;
+    sp[key] = value;
+    const keys = [];
+    if (key === 'showWorkspaces') keys.push('top');
+    else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') keys.push('hero');
+    else if (key === 'showBanner') keys.push('banner');
+    else if (key === 'showAddTile') keys.push('tiles');
+    keys.push('blocks');
+    refreshSections(keys);
+    if (key === 'showWeather' && value && !S.weather && weatherEnabled()) loadWeather(false);
+    let r = null;
+    try { r = await call('settings.set', { path: `startPage.${key}`, value }); } catch (_) { r = null; }
+    if (!r || !r.ok) {
+      sp[key] = prev;
+      refreshSections(keys);
+      toastFail(r);
+      return false;
+    }
+    return true;
+  }
+  function toggleNtBlock(key) {
+    const st = S.state; if (!st) return false;
+    const sp = st.settings.startPage || {};
+    return setBlock(key, sp[key] === false);
+  }
+
   // ── Free-form new tab objects: drag and resize every widget, stored in layout.newtabFree ──
   function ntFree() { return ntLayout().free || {}; }
   function ntFreeEntry(key) {
@@ -309,6 +560,15 @@
     if (el.classList.contains('nt-tile-add')) return 'tile-add';
     const raw = String(el.dataset.tileId || `i${idx}`).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || `i${idx}`;
     return `tile:${raw}`;
+  }
+  function tileIndexByKey(key) {
+    if (!key || key.indexOf('tile:') !== 0) return -1;
+    const els = document.querySelectorAll('#ntTiles .nt-tile');
+    for (let i = 0; i < els.length; i++) {
+      if (els[i].classList.contains('nt-tile-add')) continue;
+      if (freeTileKey(els[i], i) === key) return i;
+    }
+    return -1;
   }
   function freeZoom() {
     try {
@@ -324,6 +584,7 @@
       if (!rect.width && !rect.height) return;
       out.push({ key, el, label: label || key, rect });
     };
+    for (const [key, sel, labelKey] of FREE_GROUPS) push(key, document.querySelector(sel), t(`newtab.${labelKey}`));
     for (const [key, sel, labelKey] of FREE_FIXED) push(key, document.querySelector(sel), t(`newtab.${labelKey}`));
     document.querySelectorAll('#ntTiles .nt-tile').forEach((el, idx) => {
       if (el.classList.contains('nt-tile-add')) { push('tile-add', el, t('newtab.tileAdd')); return; }
@@ -351,6 +612,7 @@
   function applyFreeTransforms() {
     if (!S.state) return;
     const free = ntFree();
+    for (const [key, sel] of FREE_GROUPS) applyFreeOne(document.querySelector(sel), free[key]);
     for (const [key, sel] of FREE_FIXED) applyFreeOne(document.querySelector(sel), free[key]);
     document.querySelectorAll('#ntTiles .nt-tile').forEach((el, idx) => applyFreeOne(el, free[freeTileKey(el, idx)]));
   }
@@ -383,10 +645,13 @@
     for (const n of nodes) {
       const b = boxes.get(n.key);
       if (!b) continue;
-      b.style.left = `${Math.round((n.rect.left - lr.left) / z)}px`;
-      b.style.top = `${Math.round((n.rect.top - lr.top) / z)}px`;
-      b.style.width = `${Math.round(n.rect.width / z)}px`;
-      b.style.height = `${Math.round(n.rect.height / z)}px`;
+      // The editor polls every frame; writing the same four declarations again would force a style
+      // recalc for each box, so only touched values are committed.
+      const setPx = (prop, v) => { if (b.style[prop] !== v) b.style[prop] = v; };
+      setPx('left', `${Math.round((n.rect.left - lr.left) / z)}px`);
+      setPx('top', `${Math.round((n.rect.top - lr.top) / z)}px`);
+      setPx('width', `${Math.round(n.rect.width / z)}px`);
+      setPx('height', `${Math.round(n.rect.height / z)}px`);
       b.classList.toggle('sel', S.freeSel === n.key);
     }
   }
@@ -397,17 +662,49 @@
       S.freeHudSel = '';
       return;
     }
-    const fe = ntFreeEntry(S.freeSel);
-    const label = freeLabel(S.freeSel);
-    const sig = [PG.lang, S.freeSel, label, Math.round(fe.s * 100)].join('|');
+    const key = S.freeSel;
+    const fe = ntFreeEntry(key);
+    const label = freeLabel(key);
+    const ap = appearance();
+    const isTile = key.indexOf('tile:') === 0;
+    const isGroup = GROUP_KEYS.indexOf(key) >= 0;
+    const isPanel = !isGroup && PANEL_KEYS.indexOf(key) >= 0;
+    const canDelete = isTile || !!OBJECT_BLOCK[key];
+    const tIdx = isTile ? tileIndexByKey(key) : -1;
+    const tl = isTile && tIdx >= 0 ? tileList()[tIdx] : null;
+    const effShape = isPanel ? ap.panelShape : (tl ? effectiveTileShape(tl, ap) : '');
+    const extra = isTile ? (tl ? `${tl.size}|${tl.shape}|${effShape}` : '') : (isGroup ? 'group' : (isPanel ? ap.panelShape : ''));
+    const sig = [PG.lang, key, label, Math.round(fe.s * 100), extra, canDelete ? '1' : '0'].join('|');
     if (hud && S.freeHudSel === sig) return;
     S.freeHudSel = sig;
     if (!hud) { hud = h('div', { class: 'nt-free-hud', id: 'ntFreeHud' }); layer.appendChild(hud); }
     clear(hud);
     hud.appendChild(h('span', { class: 'nte-selinfo', text: t('newtab.freeSelected', { name: label, n: Math.round(fe.s * 100) }) }));
+    if (isTile) {
+      hud.appendChild(h('button', {
+        class: 'nte-btn', type: 'button', 'data-nte': 'obj-size',
+        title: `${t('newtab.tileResize')}${tl ? ` · ${tileSizeName(tl.size)}` : ''}`,
+        'aria-label': t('newtab.tileResize'), html: PG.icon('maximize', 12)
+      }));
+      hud.appendChild(h('button', {
+        class: 'nte-btn', type: 'button', 'data-nte': 'obj-shape', title: t('newtab.tileShapeHint'),
+        'aria-label': t('newtab.tileShape')
+      }, icon('diamond', 12), h('span', { text: shapeName(effShape) })));
+    } else if (isPanel) {
+      hud.appendChild(h('button', {
+        class: 'nte-btn', type: 'button', 'data-nte': 'obj-shape', title: t('newtab.panelShapeHint'),
+        'aria-label': t('newtab.panelShape')
+      }, icon('diamond', 12), h('span', { text: shapeName(ap.panelShape) })));
+    }
     hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-dec', title: t('newtab.editResize'), text: '\u2212' }));
     hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-inc', title: t('newtab.editResize'), text: '+' }));
     hud.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'free-reset', title: t('newtab.freeResetObj'), 'aria-label': t('newtab.freeResetObj'), html: PG.icon('refresh', 12) }));
+    if (canDelete) {
+      hud.appendChild(h('button', {
+        class: 'nte-btn danger', type: 'button', 'data-nte': 'obj-del',
+        title: t('newtab.freeDeleteObj'), 'aria-label': t('newtab.freeDeleteObj'), html: PG.icon('trash', 12)
+      }));
+    }
   }
   function syncFreeLayer(force) {
     const layer = $('ntFreeLayer'); if (!layer) return;
@@ -424,11 +721,20 @@
     if (force || sig !== S.freeSig) {
       clear(layer); S.freeSig = sig; S.freeHudSel = '';
       for (const n of nodes) {
+        const isGroup = GROUP_KEYS.indexOf(n.key) >= 0;
         const box = h('div', {
-          class: 'nt-free-box', dataset: { key: n.key }, title: n.label,
-          onPointerdown: (e) => startFreeDrag(e, n.key)
+          class: `nt-free-box${isGroup ? ' is-group' : ''}`, dataset: { key: n.key }, title: n.label,
+          onPointerdown: (e) => { if (!isGroup) startFreeDrag(e, n.key); }
         },
-          h('span', { class: 'nt-free-tag', text: n.label }),
+          isGroup
+            ? h('div', {
+              class: 'nt-free-group-bar', title: n.label,
+              onPointerdown: (e) => startFreeDrag(e, n.key)
+            },
+              h('span', { class: 'nt-free-grip', 'aria-hidden': 'true' }),
+              h('span', { class: 'nt-free-group-name', text: n.label })
+            )
+            : h('span', { class: 'nt-free-tag', text: n.label }),
           h('button', {
             class: 'nt-free-resize', type: 'button', title: t('newtab.editResize'), 'aria-label': t('newtab.editResize'),
             onPointerdown: (e) => startFreeResize(e, n.key)
@@ -462,7 +768,8 @@
     renderNtEditBar(); syncFreeLayer(false);
     const el = node.el, start = ntFreeEntry(key), sx = e.clientX, sy = e.clientY;
     let cur = { x: start.x, y: start.y, s: start.s }, moved = false, raf = 0;
-    const box = e.currentTarget; if (box) box.classList.add('dragging');
+    const box = (e.currentTarget && e.currentTarget.closest && e.currentTarget.closest('.nt-free-box')) || e.currentTarget;
+    if (box) box.classList.add('dragging');
     const move = (ev) => {
       const nx = Math.round(clampFreeOffset(start.x + (ev.clientX - sx) / z));
       const ny = Math.round(clampFreeOffset(start.y + (ev.clientY - sy) / z));
@@ -534,6 +841,26 @@
     setFreeLocal(key, null);
     applyFreeTransforms(); syncFreeLayer(true); renderNtEditBar();
     commitFree(prev);
+  }
+  async function deleteFreeObject(key) {
+    if (!key) return;
+    if (key.indexOf('tile:') === 0) {
+      const idx = tileIndexByKey(key);
+      if (idx >= 0) await removeTile(idx);
+      return;
+    }
+    if (key === 'clock') {
+      // Deleting the clock panel hides the whole panel (clock + date + weather); each block can be
+      // restored separately from the edit bar or Settings → Start page blocks.
+      S.freeSel = '';
+      await setBlock('showClock', false);
+      await setBlock('showDate', false);
+      await setBlock('showWeather', false);
+      return;
+    }
+    S.freeSel = '';
+    const block = OBJECT_BLOCK[key];
+    if (block) await setBlock(block, false);
   }
   function ntEditBits(id) {
     if (!S.ntEdit) return [];
@@ -622,6 +949,26 @@
       }
       bar.appendChild(h('span', { class: 'nte-sep' }));
     }
+    bar.appendChild(h('span', { class: 'nte-sep' }));
+    const ap = appearance();
+    bar.appendChild(h('span', { class: 'nte-hidden-label', text: t('newtab.editTiles') }));
+    bar.appendChild(h('button', {
+      class: 'nte-btn', type: 'button', 'data-nte': 'tile-shape', 'data-shape': ap.tileShape,
+      title: t('newtab.tileShapeHint'), 'aria-label': t('newtab.tileShape')
+    }, icon('diamond', 12), h('span', { text: shapeName(ap.tileShape) })));
+    bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'tile-size-dec', title: t('newtab.sizeLess'), 'aria-label': t('newtab.sizeLess'), text: '−' }));
+    bar.appendChild(h('span', { class: 'nte-val', 'data-val': 'tile-size', text: `${ap.tileSize}%` }));
+    bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'tile-size-inc', title: t('newtab.sizeMore'), 'aria-label': t('newtab.sizeMore'), text: '+' }));
+    bar.appendChild(h('span', { class: 'nte-sep' }));
+    bar.appendChild(h('span', { class: 'nte-hidden-label', text: t('newtab.editPanel') }));
+    bar.appendChild(h('button', {
+      class: 'nte-btn', type: 'button', 'data-nte': 'panel-shape', 'data-shape': ap.panelShape,
+      title: t('newtab.panelShapeHint'), 'aria-label': t('newtab.panelShape')
+    }, icon('diamond', 12), h('span', { text: shapeName(ap.panelShape) })));
+    bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'panel-size-dec', title: t('newtab.sizeLess'), 'aria-label': t('newtab.sizeLess'), text: '−' }));
+    bar.appendChild(h('span', { class: 'nte-val', 'data-val': 'panel-size', text: `${ap.panelSize}%` }));
+    bar.appendChild(h('button', { class: 'nte-btn', type: 'button', 'data-nte': 'panel-size-inc', title: t('newtab.sizeMore'), 'aria-label': t('newtab.sizeMore'), text: '+' }));
+    bar.appendChild(h('span', { class: 'nte-sep' }));
     bar.appendChild(h('span', { class: 'nte-hidden-label', text: t('newtab.editBlocks') }));
     const sp = settings().startPage || {};
     for (const [key, labelKey] of BLOCKS) {
@@ -636,26 +983,6 @@
       icon('refresh', 12), h('span', { text: t('newtab.editReset') })));
     bar.appendChild(h('button', { class: 'nte-btn primary', type: 'button', 'data-nte': 'done' },
       icon('check', 12), h('span', { text: t('newtab.editDone') })));
-  }
-  async function toggleNtBlock(key) {
-    const st = S.state; if (!st) return;
-    const sp = st.settings.startPage || (st.settings.startPage = {});
-    const prev = sp[key] !== false;
-    const next = !prev;
-    sp[key] = next;
-    if (key === 'showWorkspaces') renderTop();
-    else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') { renderHero(); if (key === 'showWeather' && next && !S.weather && weatherEnabled()) loadWeather(false); }
-    applyFreeTransforms();
-    renderNtEditBar();
-    const r = await call('settings.set', { path: `startPage.${key}`, value: next });
-    if (!r || !r.ok) {
-      sp[key] = prev;
-      if (key === 'showWorkspaces') renderTop();
-      else if (key === 'showClock' || key === 'showDate' || key === 'showWeather') renderHero();
-      applyFreeTransforms();
-      renderNtEditBar();
-      toastFail(r);
-    }
   }
   function setNtEdit(on) {
     const next = !!on;
@@ -778,6 +1105,38 @@
     }
     if (act === 'hide-sel') { if (S.ntSel) ntHideItem(S.ntSel); return; }
     if (act === 'block') { const key = el.getAttribute('data-block'); if (key) toggleNtBlock(key); return; }
+    if (act === 'tile-shape') { saveAppearance({ tileShape: NM.nextShape(appearance().tileShape, 1) }); return; }
+    if (act === 'tile-size-dec' || act === 'tile-size-inc') {
+      const ap = appearance();
+      saveAppearance({ tileSize: NM.clampTileScale(ap.tileSize + (act === 'tile-size-inc' ? 5 : -5)) }); return;
+    }
+    if (act === 'panel-shape') { saveAppearance({ panelShape: NM.nextShape(appearance().panelShape, 1) }); return; }
+    if (act === 'panel-size-dec' || act === 'panel-size-inc') {
+      const ap = appearance();
+      saveAppearance({ panelSize: NM.clampPanelScale(ap.panelSize + (act === 'panel-size-inc' ? 5 : -5)) }); return;
+    }
+    if (act === 'obj-shape') {
+      const key = S.freeSel; if (!key) return;
+      const ap = appearance();
+      if (key.indexOf('tile:') === 0) {
+        const idx = tileIndexByKey(key); const arr = tileList(); const cur = arr[idx]; if (!cur) return;
+        const eff = effectiveTileShape(cur, ap);
+        const next = NM.nextShape(eff, 1);
+        cur.shape = next === ap.tileShape ? '' : next;
+        saveTiles(arr).then(() => { S.freeHudSel = ''; syncFreeLayer(true); });
+      } else if (PANEL_KEYS.indexOf(key) >= 0) {
+        saveAppearance({ panelShape: NM.nextShape(ap.panelShape, 1) });
+      }
+      return;
+    }
+    if (act === 'obj-size') {
+      const key = S.freeSel; if (!key || key.indexOf('tile:') !== 0) return;
+      const idx = tileIndexByKey(key); const arr = tileList(); const cur = arr[idx]; if (!cur) return;
+      cur.size = NM.nextTileSize(cur.size, 1);
+      saveTiles(arr).then(() => { S.freeHudSel = ''; syncFreeLayer(true); });
+      return;
+    }
+    if (act === 'obj-del') { deleteFreeObject(S.freeSel); return; }
   }
   function bindNtDnD() {
     const nav = $('ntNav'); if (!nav || nav.dataset.ntBound === '1') return;
@@ -921,8 +1280,16 @@
   }
   function renderHero() {
     const host = clear($('ntHero')); if (!host) return;
-    const sp = settings().startPage || {};
+    const st = S.state || {};
+    const sp = (st.settings && st.settings.startPage) || {};
+    const mods = (st.settings && st.settings.modules) || {};
+    const ap = appearance();
+    host.className = `nt-head nt-cut ${shapeClass(ap.panelShape)}`;
+    host.dataset.shape = ap.panelShape;
+    setVar(host, '--panel-scale', String(ap.panelSize / 100));
     const clockOn = sp.showClock !== false, dateOn = sp.showDate !== false;
+    const weatherOn = sp.showWeather !== false && !!mods.weather;
+    host.hidden = !(clockOn || dateOn || weatherOn);
     const left = h('div', { class: 'nt-hero-left' });
     if (clockOn || dateOn) {
       left.appendChild(h('div', { class: 'nt-clock', id: 'ntClock', hidden: !clockOn, text: '00:00' }));
@@ -990,18 +1357,31 @@
     ));
   }
 
-  // ── Brand hero: crimson eclipse (dark occulting disc) + shared vector PELIX wordmark ──
+  // ── Brand hero: the living PELIX eye (official logo + rings, iris, glint, cursor gaze) + vector wordmark ──
   function renderBanner() {
     const st = S.state; const host = clear($('ntBanner')); if (!st || !host) return;
+    const sp = (st.settings && st.settings.startPage) || {};
+    host.hidden = sp.showBanner === false;
     const deco = { 'aria-hidden': 'true' };
-    const eclipse = h('div', { class: 'nt-eclipse', id: 'ntEye', ...deco },
-      h('span', { class: 'nt-ecl-rays', ...deco }),
-      h('span', { class: 'nt-ecl-ring r1', ...deco }),
-      h('span', { class: 'nt-ecl-ring r2', ...deco }),
-      h('span', { class: 'nt-ecl-orbit', ...deco }, h('i')),
-      h('span', { class: 'nt-ecl-disc', ...deco })
+    const eye = h('div', { class: 'nt-eye', id: 'ntEye', role: 'img', 'aria-label': t('newtab.eyeAria') },
+      h('span', { class: 'nt-eye-halo', ...deco }),
+      h('span', { class: 'nt-eye-rays', ...deco }),
+      h('span', { class: 'nt-eye-ring r1', ...deco }),
+      h('span', { class: 'nt-eye-ring r2', ...deco }),
+      h('span', { class: 'nt-eye-orbit o1', ...deco }, h('i')),
+      h('span', { class: 'nt-eye-orbit o2', ...deco }, h('i')),
+      h('span', { class: 'nt-eye-tilt', ...deco },
+        h('span', { class: 'nt-eye-blink' },
+          h('img', { class: 'nt-banner-logo nt-eye-face', src: 'pelix://assets/brand/pelix-logo.png', alt: '', draggable: 'false' }),
+          h('span', { class: 'nt-eye-iris' }),
+          h('span', { class: 'nt-eye-glint' })
+        )
+      )
     );
-    host.appendChild(h('div', { class: 'nt-banner-art', ...deco }, eclipse));
+    host.appendChild(h('div', { class: 'nt-banner-art' },
+      h('span', { class: 'nt-banner-halo', ...deco }),
+      eye
+    ));
     host.appendChild(h('div', { class: 'nt-banner-txt' },
       h('h1', { class: 'nt-banner-title', text: 'PELIX' }),
       h('div', { class: 'nt-wordmark', id: 'ntWordmark', html: window.PGBrand ? window.PGBrand.markup({ delay: 80 }) : '' })
@@ -1074,7 +1454,11 @@
     const st = S.state;
     const list = st && st.settings.startPage && st.settings.startPage.tiles;
     return Array.isArray(list)
-      ? list.filter((x) => x && typeof x === 'object' && x.url).map((x, i) => ({ id: x.id || `tile-legacy-${i}`, title: String(x.title || ''), url: String(x.url), icon: x.icon || '', size: x.size === 'l' ? 'l' : 'm' }))
+      ? list.filter((x) => x && typeof x === 'object' && x.url).map((x, i) => ({
+        id: x.id || `tile-legacy-${i}`, title: String(x.title || ''), url: String(x.url), icon: x.icon || '',
+        size: x.size === 'l' || x.size === 's' ? x.size : 'm',
+        shape: NM.SHAPES.indexOf(x.shape) >= 0 ? x.shape : ''
+      }))
       : [];
   }
   async function saveTiles(tiles) {
@@ -1097,13 +1481,19 @@
     const st = S.state; if (!st) return;
     const host = clear($('ntTiles'));
     const sp = st.settings.startPage || {};
+    const ap = appearance();
     const cols = Math.max(3, Math.min(8, Number(sp.columns) || 6));
     setVar(host, '--cols', String(cols));
+    setVar(host, '--ts', String(ap.tileSize / 100));
+    host.dataset.shape = ap.tileShape;
+    host.dataset.size = String(ap.tileSize);
     const tiles = tileList();
     tiles.forEach((tile, idx) => {
+      const shape = effectiveTileShape(tile, ap);
+      const size = NM.TILE_SIZES.indexOf(tile.size) >= 0 ? tile.size : 'm';
       const el = h('div', {
-        class: `nt-tile nt-cut${tile.size === 'l' ? ' size-l' : ''}`, draggable: 'true', title: `${tile.title}\n${tile.url}`,
-        dataset: { tileId: tile.id }, role: 'link', tabindex: '0',
+        class: `nt-tile nt-cut ${shapeClass(shape)} size-${size}`, draggable: 'true', title: `${tile.title}\n${tile.url}`,
+        dataset: { tileId: tile.id, shape, size }, role: 'link', tabindex: '0',
         onClick: () => { PG.go(tile.url); },
         onKeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); PG.go(tile.url); } }
       },
@@ -1111,7 +1501,8 @@
         h('span', { class: 'nt-tile-t', text: tile.title || tile.url }),
         h('span', { class: 'nt-tile-ops' },
           h('button', { class: 'nt-tile-op', type: 'button', title: t('newtab.tileEdit'), 'data-op': 'edit', onClick: (e) => { e.preventDefault(); e.stopPropagation(); editTile(idx); } }, icon('edit', 12)),
-          h('button', { class: 'nt-tile-op', type: 'button', title: t('newtab.tileResize'), 'data-op': 'resize', onClick: (e) => { e.preventDefault(); e.stopPropagation(); resizeTile(idx); } }, icon('maximize', 12)),
+          h('button', { class: 'nt-tile-op', type: 'button', title: `${t('newtab.tileResize')} · ${tileSizeName(size)}`, 'data-op': 'resize', onClick: (e) => { e.preventDefault(); e.stopPropagation(); resizeTile(idx); } }, icon('maximize', 12)),
+          h('button', { class: 'nt-tile-op', type: 'button', title: `${t('newtab.tileShape')} · ${shapeName(shape)}`, 'data-op': 'shape', onClick: (e) => { e.preventDefault(); e.stopPropagation(); cycleTileShape(idx); } }, icon('diamond', 12)),
           h('button', { class: 'nt-tile-op del', type: 'button', title: t('newtab.tileRemove'), 'data-op': 'del', onClick: (e) => { e.preventDefault(); e.stopPropagation(); removeTile(idx); } }, icon('x', 12))
         )
       );
@@ -1132,12 +1523,14 @@
       });
       host.appendChild(el);
     });
-    const addBtn = h('button', { class: 'nt-tile nt-tile-add nt-cut', type: 'button', title: t('newtab.tileAdd'), onClick: addTile },
-      h('span', { class: 'nt-tile-ic' }, icon('plus', 20)),
-      h('span', { class: 'nt-tile-t', text: t('newtab.tileAdd') })
-    );
-    setVar(addBtn, '--i', String(tiles.length));
-    host.appendChild(addBtn);
+    if (ap.showAddTile !== false) {
+      const addBtn = h('button', { class: `nt-tile nt-tile-add nt-cut ${shapeClass(ap.tileShape)}`, type: 'button', title: t('newtab.tileAdd'), onClick: addTile },
+        h('span', { class: 'nt-tile-ic' }, icon('plus', 20)),
+        h('span', { class: 'nt-tile-t', text: t('newtab.tileAdd') })
+      );
+      setVar(addBtn, '--i', String(tiles.length));
+      host.appendChild(addBtn);
+    }
   }
   async function addTile() {
     const res = await promptForm({
@@ -1154,7 +1547,7 @@
     if (!title) { try { title = new URL(url).hostname.replace(/^www\./, ''); } catch (_) { title = url; } }
     const arr = tileList();
     if (arr.length >= 40) { toast(t('newtab.tileLimit'), 'error'); return; }
-    arr.push({ id: PG.uid('tile'), title: title.slice(0, 60), url, icon: '', size: 'm' });
+    arr.push({ id: PG.uid('tile'), title: title.slice(0, 60), url, icon: '', size: 'm', shape: '' });
     await saveTiles(arr);
   }
   async function editTile(idx) {
@@ -1177,7 +1570,16 @@
   async function resizeTile(idx) {
     const arr = tileList();
     if (!arr[idx]) return;
-    arr[idx].size = arr[idx].size === 'l' ? 'm' : 'l';
+    arr[idx].size = NM.nextTileSize(arr[idx].size, 1);
+    await saveTiles(arr);
+  }
+  async function cycleTileShape(idx) {
+    const arr = tileList();
+    const cur = arr[idx]; if (!cur) return;
+    const ap = appearance();
+    const next = NM.nextShape(effectiveTileShape(cur, ap), 1);
+    // Back to the global silhouette stores '' so the tile follows future global shape changes again.
+    cur.shape = next === ap.tileShape ? '' : next;
     await saveTiles(arr);
   }
   async function removeTile(idx) {
@@ -1450,13 +1852,14 @@
     const sp = (st.settings && st.settings.startPage) || {};
     const mods = (st.settings && st.settings.modules) || {};
     const nlay = NM.normalize((st.settings && st.settings.layout) || {});
+    const ap = NM.sanitizeAppearance({ tileShape: sp.tileShape, tileSize: sp.tileSize, panelShape: sp.panelShape, panelSize: sp.panelSize, showAddTile: sp.showAddTile, showBanner: sp.showBanner, showSearch: sp.showSearch, showMusic: sp.showMusic, showTop: sp.showTop });
     return {
       nav: JSON.stringify([PG.lang, nlay.main, nlay.foot, nlay.sizes, nlay.size]),
-      top: JSON.stringify([PG.lang, st.workspaces || null, st.profile || null, !!(st.app && st.app.isPrivate), sp.showWorkspaces !== false]),
-      hero: JSON.stringify([PG.lang, sp.showClock !== false, sp.showDate !== false, sp.showWeather !== false, !!mods.weather]),
-      banner: JSON.stringify([PG.lang, (st.app && st.app.version) || '']),
+      top: JSON.stringify([PG.lang, st.workspaces || null, st.profile || null, !!(st.app && st.app.isPrivate), sp.showWorkspaces !== false, ap.showTop]),
+      hero: JSON.stringify([PG.lang, sp.showClock !== false, sp.showDate !== false, sp.showWeather !== false, !!mods.weather, ap.panelShape, ap.panelSize]),
+      banner: JSON.stringify([PG.lang, (st.app && st.app.version) || '', ap.showBanner]),
       engines: JSON.stringify([PG.lang, st.engines || null]),
-      tiles: JSON.stringify([PG.lang, sp.tiles || null, sp.columns || null])
+      tiles: JSON.stringify([PG.lang, sp.tiles || null, sp.columns || null, ap.tileShape, ap.tileSize, ap.showAddTile])
     };
   }
   function renderSection(key, st) {
@@ -1479,6 +1882,7 @@
     const sigs = sectionSigs(S.state);
     for (const k of Object.keys(sigs)) { SIGS[k] = sigs[k]; renderSection(k, S.state); }
     renderMusic(true);
+    applyBlocks();
     applyFreeTransforms();
   }
   function onState(st) {
@@ -1501,6 +1905,7 @@
     }
     renderMusic(false);
     if (weatherEnabled()) { if (!S.weather) loadWeather(false); } else if (S.weather) { S.weather = null; renderWeather(); }
+    applyBlocks();
     applyFreeTransforms();
   }
   function onLang() {

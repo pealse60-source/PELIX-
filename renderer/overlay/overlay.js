@@ -485,6 +485,7 @@
         h('span', { class: 'spacer' }),
         h('button', { class: 'ov-ibtn', title: t('extensions.installFolder'), 'data-ov': 'ext', 'data-action': 'installFolder', html: icon('folder', 15) }),
         h('button', { class: 'ov-ibtn', title: t('extensions.installCrx'), 'data-ov': 'ext', 'data-action': 'installCrx', html: icon('upload', 15) }),
+        h('button', { class: 'ov-ibtn', title: t('extensions.installStore'), 'data-ov': 'ext', 'data-action': 'installStore', html: icon('puzzle', 15) }),
         h('button', { class: 'ov-ibtn', title: t('extensions.installCws'), 'data-ov': 'ext', 'data-action': 'installCws', html: icon('cloud', 15) }),
         h('button', { class: 'ov-ibtn', title: t('dialog.close'), 'data-ov': 'close', html: icon('x', 15) })
       )
@@ -497,6 +498,7 @@
         h('div', { class: 'ov-empty-actions' },
           h('button', { class: 'ov-btn sm', 'data-ov': 'ext', 'data-action': 'installFolder', html: `${icon('folder', 14)}<span>${esc(t('extensions.installFolder'))}</span>` }),
           h('button', { class: 'ov-btn sm', 'data-ov': 'ext', 'data-action': 'installCrx', html: `${icon('upload', 14)}<span>${esc(t('extensions.installCrxShort'))}</span>` }),
+          h('button', { class: 'ov-btn sm', 'data-ov': 'ext', 'data-action': 'installStore', html: `${icon('puzzle', 14)}<span>${esc(t('extensions.installStoreShort'))}</span>` }),
           h('button', { class: 'ov-btn sm', 'data-ov': 'ext', 'data-action': 'installCws', html: `${icon('cloud', 14)}<span>${esc(t('extensions.installCwsShort'))}</span>` })
         )
       ));

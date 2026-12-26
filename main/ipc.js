@@ -389,13 +389,17 @@ async function handleTabsAction(appCtx, ctrl, payload) {
       const ok = await ctrl.confirm({ title: t('workspaces.delete'), message: t('workspaces.deleteConfirm', { name: w.name }), danger: true });
       if (!ok) return { ok: true, canceled: true };
       try { tabs.deleteWorkspace(id); } catch (err) { ctrl.setToast(err.message, 'error'); }
+      try { await ctrl.ctx.disposeWorkspaceSession(id); } catch (_) {}
       return { ok: true };
     }
     case 'moveToWorkspace': {
       const tab = tabs.get(id);
       if (!tab || !tabs.workspaces.list.some((w) => w.id === payload.workspaceId)) return { ok: false };
+      const moved = tab.workspaceId !== payload.workspaceId;
       tab.workspaceId = payload.workspaceId;
       tab.groupId = '';
+      // A moved tab must reload in the target workspace's session, not keep the old one.
+      if (moved) { try { tab.destroyView(); } catch (_) {} }
       if (tab.id === ctrl.panes.secondary) ctrl.panes.secondary = null;
       if (ctrl.activeByWorkspace.get(tab.workspaceId) === tab.id && payload.workspaceId !== tabs.activeWorkspaceId) ctrl.activeByWorkspace.delete(payload.workspaceId);
       ctrl.scheduleSessionSave();
