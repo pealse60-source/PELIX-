@@ -88,6 +88,15 @@ function makeAppHandler({ ui = false } = {}) {
         if (!ui) return textResponse(403, 'Forbidden');
         const base = path.join(RENDERER, host);
         let sub = rel.replace(/^\/+/, '');
+        // The overlay layer lives on the chrome origin (`pelix://chrome/overlay.html`, `pelix://chrome/ov/…`)
+        // so that with process-per-site the chrome bar, side panel and overlay share ONE renderer process
+        // instead of keeping a separate always-on renderer just for the (mostly hidden) overlay.
+        if (host === 'chrome' && (sub === 'overlay.html' || sub.startsWith('ov/'))) {
+          const rest = sub === 'overlay.html' ? 'index.html' : sub.slice(3);
+          const ovFile = safeJoin(path.join(RENDERER, 'overlay'), rest);
+          if (!ovFile) return textResponse(403, 'Forbidden');
+          return await fileResponse(ovFile, { cache: 'no-cache' });
+        }
         if (sub === '' ) sub = 'index.html';
         const file = safeJoin(base, sub);
         if (!file) return textResponse(403, 'Forbidden');

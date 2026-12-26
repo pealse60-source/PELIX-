@@ -38,8 +38,9 @@
 
 ## 3. Направления оптимизации по приоритету
 
-### P0 — до и независимо от миграции: остановить простой старого PELIX (37 % ядра)
-- Профилировать Electron: `chrome://tracing`/CDP Performance на chrome/overlay/internal-страницах; выяснить, какие таймеры/анимации/циклы крутятся в простое (кандидаты: CSS-анимации свечения/градиентов, живые обои/часы, `setInterval` в chrome/overlay/newtab, GameWatcher).
+### P0 — до и независимо от миграции: остановить простой старого PELIX (37 % ядра) — [x] выполнено 2026-12-26
+- **Сделано (Electron 45.8.2, см. `PERFORMANCE_BASELINE.md` §8):** причина 37 % ядра — бесконечные фоновые CSS-анимации chrome UI (в т.ч. `chPlayGlow` с `box-shadow` на всегда видимой кнопке play, `chSvcPulse`, `chOmniGlow`, `gamePulse`, свечение линии/бренда/активной вкладки), державшие compositor в режиме 60 fps. Анимации убраны/заменены статическим свечением; по CDP GPU-процесс упал с ~43 % до ~1 %, UI-renderer — с ~20 % до ~0,1 %; idle CPU в бенчмарке 37,2 % → 0,2 % (idle) и 36,0 % → 0,6 % (tabs10). Дополнительно: `process-per-site` (18→6 процессов, Σ WS 1469→485 МБ на tabs10), overlay на origin chrome (один UI-renderer), хелперы `/target:winexe` без `conhost.exe`. Критерий «≤ 3 % ядра» перевыполнен; E2E 28/28, unit 64/64.
+- Остальные пункты P0 (для истории): профилировать Electron: `chrome://tracing`/CDP Performance на chrome/overlay/internal-страницах; выяснить, какие таймеры/анимации/циклы крутятся в простое (кандидаты: CSS-анимации свечения/градиентов, живые обои/часы, `setInterval` в chrome/overlay/newtab, GameWatcher).
 - Внедрить паузу анимаций при отсутствии изменений состояния (`prefers-reduced-motion`/`visibilitychange`/`document.hidden`), убрать `backgroundThrottling: false` там, где он не нужен.
 - Проверить `Pelix.GameWatcher.exe` и `SysHelper.exe`: интервал опроса, простой CPU, корректное завершение.
 - Критерий выхода: простой CPU старого PELIX ≤ 3 % ядра при 1 вкладке; E2E/юнит-тесты зелёные; замер `bench.js` повторён.

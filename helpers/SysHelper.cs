@@ -78,7 +78,10 @@ namespace Pelix {
     }
 
     static void Main(string[] args) {
-      Console.OutputEncoding = new UTF8Encoding(false);
+      // Built as a GUI-subsystem helper (no conhost.exe window): stdout/stdin are pipes, not a console.
+      // Console.OutputEncoding throws without a console, so force UTF-8 on the redirected stream directly.
+      try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
+      try { Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }); } catch { }
       int interval = 1500;
       for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--interval") int.TryParse(args[i + 1], out interval);
       if (interval < 500) interval = 500;

@@ -128,3 +128,50 @@ cd C:\Users\User01\PELIX
 ```
 
 Перед запуском убедиться, что не работают другие экземпляры PELIX/прототипа/Chrome (`tests\prototype\kill-proto.ps1`), и не запускать на машине тяжёлых задач — замеры чувствительны к фону.
+
+## 8. После оптимизации Electron-версии (2026-12-26)
+
+Оптимизирован основной PELIX (Electron 45.8.2) без перехода на другой движок; функциональность, sandbox и UI сохранены. Что изменено:
+
+- **`process-per-site`** (`main/main.js`, `app.commandLine.appendSwitch('process-per-site')`): один renderer на сайт (scheme + host) внутри storage partition, как в процессной модели Chromium. Вкладки одного сайта делят процесс; сайты других хостов, другие профили и приватные окна остаются в отдельных процессах (разные storage partition).
+- **overlay WebUI перенесён на origin chrome**: `pelix://chrome/overlay.html`, ресурсы `pelix://chrome/ov/…` (`main/protocols.js`, `main/controller.js`, `renderer/overlay/index.html`). Теперь chrome-панель, side-панель и overlay — один site `pelix://chrome` и один renderer-процесс вместо отдельного всегда запущенного процесса под overlay.
+- **Убраны бесконечные фоновые CSS-анимации chrome UI** (`renderer/chrome/chrome.css`): свечение линии/бренда, пульсация play-кнопки (`chPlayGlow`, `box-shadow` на всегда присутствующей `.mbtn.play`), `chSvcPulse`, `chOmniGlow`, `gamePulse`, `chTabLine`. Статическое неоновое свечение, hover-transition, спиннеры загрузки и тосты сохранены; `eq`-анимация остаётся только на время воспроизведения музыки.
+- **Хелперы собраны как GUI-subsystem (`/target:winexe`)**: `helpers/GameWatcher.cs`, `helpers/SysHelper.cs`, `scripts/build-helpers.ps1`, пересобраны `helpers/bin/*.exe`. Windows больше не создаёт рядом с ними `conhost.exe` (~10,7 МБ WS / 6,3 МБ private на каждый); обмен по stdin/stdout-пайпам и UTF-8 сохранён (`Console.SetOut` через `StreamWriter(UTF8)`).
+
+Методика та же (`tests/perf/bench.js`), 3 раунда, только Electron (`--rounds=3 --apps=electron --scenarios=idle,tabs10`); Chrome и CEF-прототип не перезапускались — их числа из §3 (тот же стенд и день). Сырой JSON: `test-results/perf/bench-2026-12-26T02-56-25-379Z.json`, лог: `test-results/perf/bench-opt-electron.log`. Все 6 запусков — `gracefulExit=true`.
+
+```
+r1 idle   electron startup=257ms pages=1/4   procs=6 ws=443.8MB priv=351.4MB idleCPU=0.2%
+r2 idle   electron startup=226ms pages=1/4   procs=6 ws=435.5MB priv=343.7MB idleCPU=0.2%
+r3 idle   electron startup=225ms pages=1/4   procs=6 ws=442.2MB priv=346.1MB idleCPU=0.2%
+r1 tabs10 electron startup=239ms pages=10/13 procs=6 ws=481.1MB priv=394.6MB idleCPU=1.0%
+r2 tabs10 electron startup=240ms pages=10/13 procs=6 ws=486.7MB priv=401.3MB idleCPU=0.0%
+r3 tabs10 electron startup=273ms pages=10/13 procs=6 ws=484.9MB priv=403.3MB idleCPU=0.6%
+```
+
+### idle — 1 окно, 1 страница (медианы)
+
+| Версия | startup | процессов | Σ WS | Σ private | idle CPU (доля ядра) |
+|---|---:|---:|---:|---:|---:|
+| PELIX Electron **до** | 247 мс | 9 | 605,0 МБ | 349,4 МБ | 37,2 % |
+| **PELIX Electron после** | **226 мс** | **6** | **442,2 МБ** | **346,1 МБ** | **0,2 %** |
+| Google Chrome 159 (для сравнения) | 324 мс | 11 | 539,6 МБ | 347,2 МБ | 1,2 % |
+
+### tabs10 — 1 окно, 10 страниц (медианы)
+
+| Версия | startup | процессов | Σ WS | Σ private | idle CPU (доля ядра) |
+|---|---:|---:|---:|---:|---:|
+| PELIX Electron **до** | 234 мс | 18 | 1469,1 МБ | 611,9 МБ | 36,0 % |
+| **PELIX Electron после** | **240 мс** | **6** | **484,9 МБ** | **401,3 МБ** | **0,6 %** |
+| Google Chrome 159 (для сравнения) | 333 мс | 11 | 560,6 МБ | 380,6 МБ | 1,8 % |
+
+Итог относительно Chrome 159 (медианы, тот же стенд): Σ WS ниже на 18 % (idle) и на 13,5 % (tabs10); Σ private — на уровне Chrome в idle (−0,3 %) и +5,4 % в tabs10; процессов 6 против 11; idle CPU 0,2–0,6 % против 1,2–1,8 %. Относительно исходного Electron: Σ WS −27 % / −67 %, Σ private −1 % / −34 %, idle CPU −99 %, процессов 9→6 / 18→6.
+
+Состав дерева после оптимизации (оба сценария): `electron` ×5 — browser, gpu-process, NetworkService, UI renderer (chrome + side + overlay в одном процессе) и content renderer — плюс `Pelix.GameWatcher` ×1 = 6 процессов. В `tabs10` все 10 same-site вкладок живут в одном content renderer; UI-target’ы по-прежнему 3 (chrome, side, overlay), page-target’ов 13.
+
+Оговорки (честно):
+
+- Сценарий `tabs10` — 10 вкладок **одного origin**. На разных сайтах PELIX, как и Chrome, создаёт отдельный renderer на сайт; экономия достигается за счёт устранения дублирования renderer’ов для same-site вкладок и постоянного процесса overlay. Обратная сторона `process-per-site` — вкладки одного сайта делят main thread/event loop (разные сайты изолированы, как раньше).
+- Σ private `gpu-process` на этом стенде заметно колеблется между запусками (наблюдалось от ~79 до ~176 МБ; в одном одиночном прогоне после объединения UI idle private был 245 МБ, в официальном 3-раундовом — 346 МБ). В таблице — официальный 3-раундовый прогон; вывод «на уровне Chrome» опирается и на Σ WS, и на private.
+- Startup по-прежнему измеряется до первого CDP page-target (не до интерактивного окна). Хелперы (GameWatcher) входят в сумму процессов и памяти, как и в базовом замере.
+- После изменений: `node --test tests\unit\` — **64/64 PASS**, `node tests\e2e.js` — **28/28 PASS** (лог `test-results/e2e-opt.log`).

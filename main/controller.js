@@ -93,7 +93,7 @@ class BrowserWindowController {
     };
     const side = mk('pelix://chrome/side.html');
     const chrome = mk('pelix://chrome/');
-    const overlay = mk('pelix://overlay/', { transparent: true });
+    const overlay = mk('pelix://chrome/overlay.html', { transparent: true });
     this.sideView = side.view;
     this.chromeView = chrome.view;
     this.overlayView = overlay.view;

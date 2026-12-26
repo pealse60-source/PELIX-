@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -83,7 +84,10 @@ namespace Pelix {
     }
 
     static void Main(string[] args) {
-      Console.OutputEncoding = new UTF8Encoding(false);
+      // Built as a GUI-subsystem helper (no conhost.exe window): stdout/stdin are pipes, not a console.
+      // Console.OutputEncoding throws without a console, so force UTF-8 on the redirected stream directly.
+      try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
+      try { Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }); } catch { }
       int interval = 1500; var watch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       for (int i = 0; i < args.Length; i++) {
         if (args[i] == "--interval" && i + 1 < args.Length) int.TryParse(args[i + 1], out interval);

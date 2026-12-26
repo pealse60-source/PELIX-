@@ -99,7 +99,9 @@ const APP_DEFS = {
 };
 
 function launchArgs(app, ud, port, webBase) {
-  if (app === 'electron') return { exe: ELECTRON, args: ['.', `--pelix-userdata=${ud}`, '--e2e', `--url=${webBase}/p/0`, `--remote-debugging-port=${port}`], cwd: ROOT };
+  // Extra Chromium switches for experiments (e.g. PELIX_BENCH_ELECTRON_ARGS="--process-per-site --renderer-process-limit=6").
+  const extra = String(process.env.PELIX_BENCH_ELECTRON_ARGS || '').split(/\s+/).filter(Boolean);
+  if (app === 'electron') return { exe: ELECTRON, args: ['.', `--pelix-userdata=${ud}`, '--e2e', `--url=${webBase}/p/0`, `--remote-debugging-port=${port}`, ...extra], cwd: ROOT };
   if (app === 'proto') return { exe: PROTO, args: [`--userdata=${ud}`, '--no-restore', `--url=${webBase}/p/0`, `--remote-debugging-port=${port}`], cwd: path.dirname(PROTO) };
   return { exe: CHROME, args: [`--user-data-dir=${ud}`, '--no-first-run', '--no-default-browser-check', '--disable-default-apps', '--window-size=1280,800', `--remote-debugging-port=${port}`, `${webBase}/p/0`], cwd: path.dirname(CHROME) };
 }

@@ -16,9 +16,10 @@ main/main.js
  │   └─ Workspaces (хранятся в settings)
  ├─ WindowManager
  │   └─ BrowserWindowController (BaseWindow)
- │       ├─ chromeView   (renderer/chrome, sandbox, preload chrome-preload)
+ │       ├─ chromeView   (pelix://chrome/, renderer/chrome, sandbox, preload chrome-preload)
+ │       ├─ sideView    (pelix://chrome/side.html: вертикальные вкладки/сайдбар, тот же renderer)
  │       ├─ tab views   (WebContentsView на вкладку, page-preload, sandbox)
- │       ├─ overlayView (renderer/overlay, прозрачный, popover/menu/modal)
+ │       ├─ overlayView (pelix://chrome/overlay.html, renderer/overlay, прозрачный, popover/menu/modal; тот же renderer, что chrome/side)
  │       └─ Split View: 2 панели, перетаскиваемая граница через overlay
  ├─ PerformanceEngine (профили, сон вкладок, memory guard)
  ├─ GameModeService + GameWatcher.exe (Win32, полный экран)
@@ -35,6 +36,8 @@ main/main.js
 - `overlayView` — прозрачный слой над всей областью окна, но с bounds только текущего поповера (подсказки адресной строки, меню, панель расширений, Game HUD, запросы разрешений, парольные модалки). Закрывается по Escape/blur/клику вне.
 
 Popover получает данные через IPC и возвращает выбранное действие; никакой HTML сайтов не попадает в chrome-контекст.
+
+Процессная модель: в `main/main.js` включён `--process-per-site` — Chromium держит один renderer на сайт (scheme + host) в пределах storage partition. Благодаря этому chrome, side и overlay (`pelix://chrome/…`) живут в одном UI-renderer-процессе, а вкладки одного сайта — в одном content-renderer (разные сайты, профили и приватные окна — отдельные процессы). Overlay-файлы раздаются протоколом по `pelix://chrome/overlay.html` и `pelix://chrome/ov/…` (`main/protocols.js`). Хелперы `Pelix.GameWatcher.exe` и `Pelix.SysHelper.exe` собираются как GUI-subsystem (`/target:winexe`) и работают через stdio-пайпы, поэтому не порождают `conhost.exe`.
 
 ## Вкладки
 `Tab` — модель: id, url, title, favicon, pinned, muted, asleep, groupId, workspaceId, loading, canGoBack/Forward, error, zoom, splitRole. `WebContentsView` создаётся лениво; при засыпании уничтожается, метаданные сохраняются, при активации пересоздаётся и загружает URL. Аудио-вкладки и закреплённые (по умолчанию) не засыпают.

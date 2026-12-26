@@ -56,6 +56,11 @@ app.setPath('sessionData', userDataDir);
 // Privileged schemes must be registered before the app is ready. Interface sounds are short local WAVs
 // played from the chrome renderer on user actions, so Chromium's autoplay gesture gate must not mute them. 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// Memory: one renderer process per site (scheme + host) inside a storage partition, like Chromium's
+// process-per-site model, instead of a dedicated renderer for every tab. Tabs of the same site share
+// the process (background tabs stay hidden/throttled inside it); tabs of other sites, profiles and
+// private windows keep their own processes because they live in different storage partitions.
+app.commandLine.appendSwitch('process-per-site');
 registerSchemes();
 app.setAppUserModelId(APP_ID);
 
