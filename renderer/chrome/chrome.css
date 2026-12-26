@@ -57,7 +57,7 @@ input { font: inherit; color: inherit; }
 /* ── Tab strip ── */
 .tabbar { display: flex; align-items: flex-end; gap: 4px; height: calc(var(--tab-h) + 8px); padding: 5px 8px 0 10px; flex: 0 0 auto; min-width: 0; }
 .chrome.vertical .tabbar { display: none; }
-.tabstrip { display: flex; align-items: flex-end; gap: 5px; flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; height: 100%; scrollbar-width: none; }
+.tabstrip { display: flex; align-items: flex-end; gap: 5px; flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; height: 100%; scrollbar-width: none; }
 .tabstrip.vertical { flex-direction: column; align-items: stretch; overflow-x: hidden; overflow-y: auto; height: auto; gap: 2px; }
 .tab {
   position: relative; display: flex; align-items: center; gap: 7px; height: var(--tab-h); min-width: 112px; max-width: 230px; flex: 1 1 190px;
@@ -116,7 +116,7 @@ input { font: inherit; color: inherit; }
 .chrome.vertical .tab-new { display: none; }
 
 /* “+ Окно”: new window on click, caret opens the window menu (private window + open windows) */
-.win-new-wrap { display: inline-flex; align-items: stretch; gap: 2px; height: 28px; margin-bottom: 3px; flex: 0 0 auto; }
+.win-new-wrap { display: inline-flex; align-items: stretch; gap: 2px; height: 28px; margin-bottom: 3px; margin-left: auto; flex: 0 0 auto; }
 .win-new, .win-new-caret { display: grid; place-items: center; height: 100%; color: rgba(255, 224, 228, .7); cursor: pointer; border: 1px solid rgba(255, 70, 90, .22); background: rgba(255, 42, 61, .06); transition: background .12s, color .12s, border-color .12s, box-shadow .12s, scale .12s; }
 .win-new { grid-auto-flow: column; gap: 5px; padding: 0 9px 0 8px; border-radius: 8px 5px 5px 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
 .win-new-caret { width: 21px; padding: 0; border-radius: 5px 8px 8px 5px; color: var(--muted); }

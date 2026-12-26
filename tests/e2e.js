@@ -205,7 +205,9 @@ async function main() {
         out.moreClosed = q('#ntMoreMenu').hidden;
         q('#ntEngSel').click(); await sleep(100);
         out.engOpen = !q('#ntEngMenu').hidden; out.engOptions = qa('#ntEngMenu .nt-engopt').map((e) => e.textContent.trim());
-        qa('#ntEngMenu .nt-engopt')[1].click(); await sleep(100);
+        const eo = qa('#ntEngMenu .nt-engopt')[1]; const eb = eo.getBoundingClientRect(); const eAt = document.elementFromPoint(eb.x + eb.width / 2, eb.y + eb.height / 2);
+        out.engHittable = !!(eAt && eAt.closest('.nt-engopt') === eo);
+        eo.click(); await sleep(100);
         out.engPicked = q('#ntEngSel').textContent.trim();
         q('#ntEngSel').click(); await sleep(80); qa('#ntEngMenu .nt-engopt')[0].click(); await sleep(80);
         q('.nt-tile-add').click(); await sleep(150);
@@ -215,7 +217,7 @@ async function main() {
         return out;
       })()`);
       assert.equal(r.moreOpen, true); assert.equal(r.moreItems, 5); assert.equal(r.menuInView, true); assert.equal(r.moreClosed, true);
-      assert.equal(r.engOpen, true); assert.ok(r.engOptions.length >= 4); assert.notEqual(r.engPicked, 'Google');
+      assert.equal(r.engOpen, true); assert.ok(r.engOptions.length >= 4); assert.equal(r.engHittable, true, 'engine menu options must be on top (not covered by tiles)'); assert.notEqual(r.engPicked, 'Google');
       assert.equal(r.tileDialog, true); assert.equal(r.tileFields, 2); assert.equal(r.tileDialogClosed, true);
     });
     await check('interface sounds are wired to settings (play, mute, module gate)', async () => {
@@ -585,13 +587,20 @@ async function main() {
       await check('chrome toolbar: defaults render nav buttons and toolbar items (no game/monitor/perf)', async () => {
         const info = await ceval(`(() => {
           const ids = (sel) => [...document.querySelectorAll(sel)].filter((e) => !e.hidden).map((e) => e.getAttribute('data-tb'));
-          return { left: ids('#tbLeft [data-tb]'), right: ids('#tbActions [data-tb]'), editBar: !document.getElementById('tbEditBar').hidden, model: !!window.PGToolbar, h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height) };
+          const lastTab = document.querySelector('#tabstrip .tab:last-child');
+          const lr = lastTab ? lastTab.getBoundingClientRect() : null;
+          const tn = document.getElementById('tabNew').getBoundingClientRect();
+          const ww = document.getElementById('winNewWrap').getBoundingClientRect();
+          const bar = document.getElementById('tabbar').getBoundingClientRect();
+          return { left: ids('#tbLeft [data-tb]'), right: ids('#tbActions [data-tb]'), editBar: !document.getElementById('tbEditBar').hidden, model: !!window.PGToolbar, h: Math.round(document.getElementById('toolbar').getBoundingClientRect().height), tabPlusGap: Math.round(tn.left - (lr ? lr.right : 0)), winRightGap: Math.round(bar.right - ww.right) };
         })()`);
         assert.deepEqual(info.left, ['back', 'forward', 'reload', 'home']);
         assert.deepEqual(info.right, ['sidebar', 'music', 'screenshot', 'downloads', 'extensions', 'menu']);
         assert.equal(info.editBar, false, 'edit bar starts hidden');
         assert.equal(info.model, true, 'shared toolbar model is loaded');
         assert.ok(info.h >= 40, 'toolbar has its normal height (' + info.h + ')');
+        assert.ok(info.tabPlusGap >= 0 && info.tabPlusGap <= 12, 'tab plus must sit right after the last tab (gap ' + info.tabPlusGap + ')');
+        assert.ok(info.winRightGap >= 0 && info.winRightGap <= 20, '+ Window button must stay pinned to the right edge (gap ' + info.winRightGap + ')');
       });
 
       await check('chrome toolbar: layout IPC reorders both zones, resizes and hides buttons', async () => {
